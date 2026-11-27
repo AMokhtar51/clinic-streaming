@@ -100,7 +100,7 @@ if __name__ == "__main__":
     parser = argparse.ArgumentParser()
     parser.add_argument("--visits", type=int, default=500)
     parser.add_argument("--seed", type=int, default=42)
-    parser.add_argument("--out", default="../data")
+    parser.add_argument("--out", default="data")
     args = parser.parse_args()
 
     os.makedirs(args.out, exist_ok=True)
