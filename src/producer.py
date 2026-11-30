@@ -1,60 +1,82 @@
-import json 
+import json
+import os
 import time
-from kafka import KafkaProducer
 from datetime import datetime
 
+from kafka import KafkaProducer
 
-producer = KafkaProducer(
-    bootstrap_servers= "localhost:9092",
-    key_serializer=lambda k: k.encode("utf-8"),
-    value_serializer=lambda v: json.dumps(v).encode("utf-8")
+DATA_DIR = "data"
+BOOTSTRAP_SERVERS = os.getenv(
+    "KAFKA_BOOTSTRAP_SERVERS", "localhost:9092"
 )
+SPEED = 60
+
+FILES = {
+    "checkins.jsonl": "raw.checkins",
+    "consultations.jsonl": "raw.consultations",
+    "pharmacy.jsonl": "raw.pharmacy",
+}
+
 
 def get_time(text):
     if "/" in text:
         return datetime.strptime(text, "%d/%m/%Y %H:%M")
-    else:
-        return datetime.strptime(text, "%Y-%m-%dT%H:%M:%S")
+
+    return datetime.strptime(text, "%Y-%m-%dT%H:%M:%S")
 
 
-def by_time(row):
-    return row[0]
+def load_events():
+    events = []
+
+    for filename, topic in FILES.items():
+        with open(os.path.join(DATA_DIR, filename), encoding="utf-8") as file:
+            for line in file:
+                if not line.strip():
+                    continue
+
+                record = json.loads(line)
+                events.append((get_time(record["event_time"]), topic, record))
+
+    events.sort(key=lambda event: event[0])
+    return events
 
 
+def main():
+    events = load_events()
 
-files = {
-    "data/checkins.jsonl": "raw.checkins",
-    "data/consultations.jsonl": "raw.consultations",
-    "data/pharmacy.jsonl": "raw.pharmacy"
-}
+    if not events:
+        print("No events found!")
+        return
 
-all_raws = []
+    producer = KafkaProducer(
+        bootstrap_servers=BOOTSTRAP_SERVERS,
+        key_serializer=lambda key: key.encode("utf-8"), # type: ignore
+        value_serializer=lambda value: json.dumps(value).encode("utf-8"),
+    )
 
-for path, topic in files.items():
-    with open(path, encoding="utf-8") as f :
-        for i in f :
-            record = json.loads(i)
-            row_time = get_time(record["event_time"])
-            all_raws.append((
-                row_time,
-                topic,
-                record
-            ))
+    previous_time = events[0][0]
 
-all_raws.sort(key = by_time)
+    for sent, (event_time, topic, record) in enumerate(events, start=1):
+        if SPEED > 0:
+            gap = (event_time - previous_time).total_seconds()
+            time.sleep(max(gap, 0) / SPEED)
 
-previous_time = all_raws[0][0]
-sent = 0
-SPEED_UP = 60
+        producer.send(
+            topic,
+            key=str(record["visit_id"]),
+            value=record
+        )
 
-for row_time, topic, record in all_raws:
-    gap = (row_time - previous_time).total_seconds()
-    time.sleep(gap / SPEED_UP)
-    producer.send(topic, key=record["visit_id"], value=record)
-    previous_time = row_time
-    sent += 1
-    if sent % 500 == 0:
-        print(sent, "messages sent")
+        previous_time = event_time
 
-producer.flush()
-# print("done, total", sent)
+        if sent % 500 == 0:
+            print(f"{sent} messages sent")
+
+    producer.flush()
+    producer.close()
+
+    print(f"Finished! Total messages sent: {len(events)}")
+
+
+if __name__ == "__main__":
+    main()
