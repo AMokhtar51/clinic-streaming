@@ -17,7 +17,7 @@ You only need **Docker Desktop**, **Git**, and **VS Code**. Kafka, NiFi, Spark, 
 2. Clone and start:
 
 ```bash
-git clone https://github.com/AMokhtar51/clinicflow-streaming.git
+git clone https://github.com/AMokhtar51/clinic-streaming.git
 cd clinicflow-streaming
 docker compose up -d
 ```
