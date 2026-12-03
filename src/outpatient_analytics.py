@@ -82,74 +82,74 @@ consultation_output = result_df.filter(F.col("consultation_minutes").isNotNull()
 final_output = waiting_output.unionByName(consultation_output)
 
 
-def save_to_postgres(batch_df, batch_id):
-    rows = batch_df.collect()
-    if not rows:
-        print(f"Batch {batch_id}: No metrics to save")
-        return
+# def save_to_postgres(batch_df, batch_id):
+#     rows = batch_df.collect()
+#     if not rows:
+#         print(f"Batch {batch_id}: No metrics to save")
+#         return
 
-    connection = None
-    statement = None
-    sql = """
-        INSERT INTO outpatient_metrics
-        (visit_id, patient_id, clinic, doctor,
-         metric_type, duration_minutes, event_time)
-        VALUES (?, ?, ?, ?, ?, ?, ?)
+#     connection = None
+#     statement = None
+#     sql = """
+#         INSERT INTO outpatient_metrics
+#         (visit_id, patient_id, clinic, doctor,
+#          metric_type, duration_minutes, event_time)
+#         VALUES (?, ?, ?, ?, ?, ?, ?)
 
-        ON CONFLICT (visit_id, metric_type)
-        DO UPDATE SET
-            patient_id = EXCLUDED.patient_id,
-            clinic = EXCLUDED.clinic,
-            doctor = EXCLUDED.doctor,
-            duration_minutes = EXCLUDED.duration_minutes,
-            event_time = EXCLUDED.event_time
-    """
+#         ON CONFLICT (visit_id, metric_type)
+#         DO UPDATE SET
+#             patient_id = EXCLUDED.patient_id,
+#             clinic = EXCLUDED.clinic,
+#             doctor = EXCLUDED.doctor,
+#             duration_minutes = EXCLUDED.duration_minutes,
+#             event_time = EXCLUDED.event_time
+#     """
 
-    try:
-        jvm = spark._jvm
-        connection = jvm.java.sql.DriverManager.getConnection(
-            POSTGRES_JDBC_URL,
-            POSTGRES_USER,
-            POSTGRES_PASSWORD
-        )
-        connection.setAutoCommit(False)
-        statement = connection.prepareStatement(sql)
-        for row in rows:
-            statement.setString(1, row["visit_id"])
-            statement.setString(2, row["patient_id"])
-            statement.setString(3, row["clinic"])
-            statement.setString(4, row["doctor"])
-            statement.setString(5, row["metric_type"])
-            statement.setDouble(6, float(row["duration_minutes"]))
-            timestamp = jvm.java.sql.Timestamp.valueOf(
-                row["event_time"].strftime("%Y-%m-%d %H:%M:%S")
-            )
-            statement.setTimestamp(7, timestamp)
-            statement.addBatch()
+#     try:
+#         jvm = spark._jvm
+#         connection = jvm.java.sql.DriverManager.getConnection(
+#             POSTGRES_JDBC_URL,
+#             POSTGRES_USER,
+#             POSTGRES_PASSWORD
+#         )
+#         connection.setAutoCommit(False)
+#         statement = connection.prepareStatement(sql)
+#         for row in rows:
+#             statement.setString(1, row["visit_id"])
+#             statement.setString(2, row["patient_id"])
+#             statement.setString(3, row["clinic"])
+#             statement.setString(4, row["doctor"])
+#             statement.setString(5, row["metric_type"])
+#             statement.setDouble(6, float(row["duration_minutes"]))
+#             timestamp = jvm.java.sql.Timestamp.valueOf(
+#                 row["event_time"].strftime("%Y-%m-%d %H:%M:%S")
+#             )
+#             statement.setTimestamp(7, timestamp)
+#             statement.addBatch()
 
-        statement.executeBatch()
-        connection.commit()
-        print(f"Batch {batch_id}: {len(rows)} metrics saved")
+#         statement.executeBatch()
+#         connection.commit()
+#         print(f"Batch {batch_id}: {len(rows)} metrics saved")
 
-    except Exception:
-        if connection is not None:
-            connection.rollback()
-        raise
+#     except Exception:
+#         if connection is not None:
+#             connection.rollback()
+#         raise
 
-    finally:
-        if statement is not None:
-            statement.close()
-        if connection is not None:
-            connection.close()
+#     finally:
+#         if statement is not None:
+#             statement.close()
+#         if connection is not None:
+#             connection.close()
 
-query = (
-    final_output.writeStream
-    .foreachBatch(save_to_postgres)
-    .option("checkpointLocation", CHECKPOINT_PATH)
-    .trigger(processingTime="5 seconds")
-    .outputMode("update")
-    .start()
-)
+# query = (
+#     final_output.writeStream
+#     .foreachBatch(save_to_postgres)
+#     .option("checkpointLocation", CHECKPOINT_PATH)
+#     .trigger(processingTime="5 seconds")
+#     .outputMode("update")
+#     .start()
+# )
 
 print("Outpatient Analytics is running...")
 query.awaitTermination()
