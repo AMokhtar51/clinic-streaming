@@ -5,7 +5,6 @@ from pyspark.sql.types import StructType, StructField, StringType
 
 KAFKA_BOOTSTRAP_SERVERS = os.getenv("KAFKA_BOOTSTRAP_SERVERS", "kafka:19092")
 INPUT_TOPICS = "clean.checkins,clean.consultations"
-OUTPUT_TOPIC = "outpatient.metrics"
 CHECKPOINT_PATH = "/app/checkpoints/outpatient_postgres"
 
 POSTGRES_JDBC_URL = os.getenv("POSTGRES_JDBC_URL")
@@ -57,29 +56,25 @@ result_df = visit_metrics.withColumn(
     "consultation_minutes", F.round((F.col("consult_end") - F.col("consult_start")) / 60.0, 2)
 )
 
-waiting_output = result_df.filter(F.col("waiting_minutes").isNotNull() & (F.col("waiting_minutes") >= 0)
-).select(
-    "visit_id",
-    "patient_id",
-    "clinic",
-    "doctor",
-    F.lit("PATIENT_WAITING_TIME").alias("metric_type"),
-    F.col("waiting_minutes").alias("duration_minutes"),
-    F.col("consult_start").cast("timestamp").alias("event_time")
+final_output = (
+    result_df.select(
+        "visit_id", "patient_id", "clinic", "doctor",
+        F.explode(F.array(
+            F.struct(
+                F.lit("PATIENT_WAITING_TIME").alias("metric_type"),
+                F.col("waiting_minutes").alias("duration_minutes"),
+                F.col("consult_start").cast("timestamp").alias("event_time")
+            ),
+            F.struct(
+                F.lit("CONSULTATION_DURATION").alias("metric_type"),
+                F.col("consultation_minutes").alias("duration_minutes"),
+                F.col("consult_end").cast("timestamp").alias("event_time")
+            )
+        )).alias("m")
+    )
+    .select("visit_id", "patient_id", "clinic", "doctor", "m.*")
+    .filter(F.col("duration_minutes").isNotNull() & (F.col("duration_minutes") >= 0))
 )
-
-consultation_output = result_df.filter(F.col("consultation_minutes").isNotNull() & (F.col("consultation_minutes") >= 0)
-).select(
-    "visit_id",
-    "patient_id",
-    "clinic",
-    "doctor",
-    F.lit("CONSULTATION_DURATION").alias("metric_type"),
-    F.col("consultation_minutes").alias("duration_minutes"),
-    F.col("consult_end").cast("timestamp").alias("event_time")
-)
-
-final_output = waiting_output.unionByName(consultation_output)
 
 
 # def save_to_postgres(batch_df, batch_id):
@@ -151,5 +146,25 @@ final_output = waiting_output.unionByName(consultation_output)
 #     .start()
 # )
 
+def show_results(batch_df, batch_id):
+    print(f"\n===== BATCH {batch_id} =====")
+
+    batch_df.groupBy("metric_type").count().show()
+
+    batch_df.show(20, truncate=False)
+
+
+query = (
+    final_output.writeStream
+    .foreachBatch(show_results)
+    .outputMode("update")
+    .option(
+        "checkpointLocation",
+        "/app/checkpoints/outpatient_display"
+    )
+    .trigger(processingTime="10 seconds")
+    .start()
+)
+
 print("Outpatient Analytics is running...")
-# query.awaitTermination()
+query.awaitTermination()
