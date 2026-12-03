@@ -152,4 +152,4 @@ final_output = waiting_output.unionByName(consultation_output)
 # )
 
 print("Outpatient Analytics is running...")
-query.awaitTermination()
+# query.awaitTermination()
