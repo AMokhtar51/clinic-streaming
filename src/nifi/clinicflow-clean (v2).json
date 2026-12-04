@@ -1,19 +1,67 @@
 {
   "flowContents": {
-    "identifier": "9c585e4c-fc02-35da-9770-ba275d14a6a7",
-    "instanceIdentifier": "38435f17-01a2-1000-57ee-99e9ebbe55bb",
+    "identifier": "1d501ee3-2f49-35f3-b0aa-3716cd510bdc",
+    "instanceIdentifier": "42d6d7b4-01a2-1000-e9ce-4ab845b79d65",
     "name": "clinicflow-clean",
     "comments": "",
-    "position": { "x": 248.0, "y": 56.0 },
+    "position": { "x": 183.40566627901762, "y": -1198.5712962689627 },
     "processGroups": [],
     "remoteProcessGroups": [],
     "processors": [
       {
+        "identifier": "980ef8e7-84e2-3a0c-9844-4f2d747f459b",
+        "instanceIdentifier": "42d8a458-01a2-1000-6a5a-3dc56856ee25",
+        "name": "Route-By-Topic",
+        "comments": "",
+        "position": { "x": 1120.0, "y": 304.0 },
+        "type": "org.apache.nifi.processors.standard.RouteOnAttribute",
+        "bundle": {
+          "group": "org.apache.nifi",
+          "artifact": "nifi-standard-nar",
+          "version": "1.28.0"
+        },
+        "properties": {
+          "Routing Strategy": "Route to Property name",
+          "checkins": "${kafka.topic:equals('raw.checkins')}"
+        },
+        "propertyDescriptors": {
+          "Routing Strategy": {
+            "name": "Routing Strategy",
+            "displayName": "Routing Strategy",
+            "identifiesControllerService": false,
+            "sensitive": false
+          },
+          "checkins": {
+            "name": "checkins",
+            "displayName": "checkins",
+            "identifiesControllerService": false,
+            "sensitive": false
+          }
+        },
+        "style": {},
+        "schedulingPeriod": "0 sec",
+        "schedulingStrategy": "TIMER_DRIVEN",
+        "executionNode": "ALL",
+        "penaltyDuration": "30 sec",
+        "yieldDuration": "1 sec",
+        "bulletinLevel": "WARN",
+        "runDurationMillis": 25,
+        "concurrentlySchedulableTaskCount": 1,
+        "autoTerminatedRelationships": [],
+        "scheduledState": "ENABLED",
+        "retryCount": 10,
+        "retriedRelationships": [],
+        "backoffMechanism": "PENALIZE_FLOWFILE",
+        "maxBackoffPeriod": "10 mins",
+        "componentType": "PROCESSOR",
+        "groupIdentifier": "1d501ee3-2f49-35f3-b0aa-3716cd510bdc"
+      },
+      {
         "identifier": "797be85a-abaa-340d-8e0e-6550d7b57377",
-        "instanceIdentifier": "388a383b-01a2-1000-cd65-81b2354d7b87",
+        "instanceIdentifier": "cb5be9d5-d5e5-3245-f3ce-24044d4b1ad5",
         "name": "UpdateRecord",
         "comments": "",
-        "position": { "x": -40.0, "y": 936.0 },
+        "position": { "x": 200.0, "y": 624.0 },
         "type": "org.apache.nifi.processors.standard.UpdateRecord",
         "bundle": {
           "group": "org.apache.nifi",
@@ -82,14 +130,76 @@
         "backoffMechanism": "PENALIZE_FLOWFILE",
         "maxBackoffPeriod": "10 mins",
         "componentType": "PROCESSOR",
-        "groupIdentifier": "9c585e4c-fc02-35da-9770-ba275d14a6a7"
+        "groupIdentifier": "1d501ee3-2f49-35f3-b0aa-3716cd510bdc"
+      },
+      {
+        "identifier": "85cc9e86-fc4f-3d59-94b1-2f4fd4c11473",
+        "instanceIdentifier": "42db96de-01a2-1000-a6ed-62bbdc84721d",
+        "name": "UpdateRecord-DateOnly",
+        "comments": "",
+        "position": { "x": 1200.0, "y": 800.0 },
+        "type": "org.apache.nifi.processors.standard.UpdateRecord",
+        "bundle": {
+          "group": "org.apache.nifi",
+          "artifact": "nifi-standard-nar",
+          "version": "1.28.0"
+        },
+        "properties": {
+          "record-writer": "2c58658b-a1db-30cc-9df9-135762248e2c",
+          "/event_time": "${field.value:matches('\\d{2}/\\d{2}/\\d{4}.*'):ifElse(${field.value:toDate('dd/MM/yyyy HH:mm'):format(\"yyyy-MM-dd'T'HH:mm:ss\")}, ${field.value})}",
+          "record-reader": "78933533-52ba-3896-89f4-2164ec70446d",
+          "replacement-value-strategy": "literal-value"
+        },
+        "propertyDescriptors": {
+          "record-writer": {
+            "name": "record-writer",
+            "displayName": "Record Writer",
+            "identifiesControllerService": true,
+            "sensitive": false
+          },
+          "/event_time": {
+            "name": "/event_time",
+            "displayName": "/event_time",
+            "identifiesControllerService": false,
+            "sensitive": false
+          },
+          "record-reader": {
+            "name": "record-reader",
+            "displayName": "Record Reader",
+            "identifiesControllerService": true,
+            "sensitive": false
+          },
+          "replacement-value-strategy": {
+            "name": "replacement-value-strategy",
+            "displayName": "Replacement Value Strategy",
+            "identifiesControllerService": false,
+            "sensitive": false
+          }
+        },
+        "style": {},
+        "schedulingPeriod": "0 sec",
+        "schedulingStrategy": "TIMER_DRIVEN",
+        "executionNode": "ALL",
+        "penaltyDuration": "30 sec",
+        "yieldDuration": "1 sec",
+        "bulletinLevel": "WARN",
+        "runDurationMillis": 0,
+        "concurrentlySchedulableTaskCount": 1,
+        "autoTerminatedRelationships": ["failure"],
+        "scheduledState": "ENABLED",
+        "retryCount": 10,
+        "retriedRelationships": [],
+        "backoffMechanism": "PENALIZE_FLOWFILE",
+        "maxBackoffPeriod": "10 mins",
+        "componentType": "PROCESSOR",
+        "groupIdentifier": "1d501ee3-2f49-35f3-b0aa-3716cd510bdc"
       },
       {
         "identifier": "a8843b79-9f96-3542-9245-e50eb08369d7",
-        "instanceIdentifier": "3880b157-01a2-1000-6db5-05ce64bbc68e",
+        "instanceIdentifier": "4b5a4e1d-4a6d-3f28-8d03-04d126cf7124",
         "name": "RouteOnAttribute",
         "comments": "",
-        "position": { "x": -24.0, "y": 528.0 },
+        "position": { "x": -288.0, "y": 368.0 },
         "type": "org.apache.nifi.processors.standard.RouteOnAttribute",
         "bundle": {
           "group": "org.apache.nifi",
@@ -130,14 +240,14 @@
         "backoffMechanism": "PENALIZE_FLOWFILE",
         "maxBackoffPeriod": "10 mins",
         "componentType": "PROCESSOR",
-        "groupIdentifier": "9c585e4c-fc02-35da-9770-ba275d14a6a7"
+        "groupIdentifier": "1d501ee3-2f49-35f3-b0aa-3716cd510bdc"
       },
       {
         "identifier": "6788dea8-61bc-3dbe-8014-59f015eb034d",
-        "instanceIdentifier": "388762ed-01a2-1000-0745-a61f4346b950",
+        "instanceIdentifier": "ed28fcd5-0cc9-36d7-5fe9-bfe2308368b3",
         "name": "DetectDuplicate",
         "comments": "",
-        "position": { "x": -32.0, "y": 736.0 },
+        "position": { "x": 456.0, "y": 328.0 },
         "type": "org.apache.nifi.processors.standard.DetectDuplicate",
         "bundle": {
           "group": "org.apache.nifi",
@@ -199,14 +309,14 @@
         "backoffMechanism": "PENALIZE_FLOWFILE",
         "maxBackoffPeriod": "10 mins",
         "componentType": "PROCESSOR",
-        "groupIdentifier": "9c585e4c-fc02-35da-9770-ba275d14a6a7"
+        "groupIdentifier": "1d501ee3-2f49-35f3-b0aa-3716cd510bdc"
       },
       {
         "identifier": "ce02f8ab-0066-3eb3-82db-c015fb0cc42a",
-        "instanceIdentifier": "387ab5ec-01a2-1000-57f6-5d10279b9bf9",
+        "instanceIdentifier": "d98edaa3-b593-3efe-3dc9-3923f731309c",
         "name": "EvaluateJsonPath",
         "comments": "",
-        "position": { "x": -32.0, "y": 328.0 },
+        "position": { "x": -56.0, "y": 112.0 },
         "type": "org.apache.nifi.processors.standard.EvaluateJsonPath",
         "bundle": {
           "group": "org.apache.nifi",
@@ -289,14 +399,14 @@
         "backoffMechanism": "PENALIZE_FLOWFILE",
         "maxBackoffPeriod": "10 mins",
         "componentType": "PROCESSOR",
-        "groupIdentifier": "9c585e4c-fc02-35da-9770-ba275d14a6a7"
+        "groupIdentifier": "1d501ee3-2f49-35f3-b0aa-3716cd510bdc"
       },
       {
         "identifier": "81e61013-426e-3be9-a265-47a656a9badb",
-        "instanceIdentifier": "388c0ce5-01a2-1000-cbee-7287ee8bf3ca",
+        "instanceIdentifier": "6ea6cc77-04a7-3c0a-ed25-0ec815b330e3",
         "name": "PublishKafka_2_6",
         "comments": "",
-        "position": { "x": -32.0, "y": 1144.0 },
+        "position": { "x": 384.0, "y": 904.0 },
         "type": "org.apache.nifi.processors.kafka.pubsub.PublishKafka_2_6",
         "bundle": {
           "group": "org.apache.nifi",
@@ -529,14 +639,14 @@
         "backoffMechanism": "PENALIZE_FLOWFILE",
         "maxBackoffPeriod": "10 mins",
         "componentType": "PROCESSOR",
-        "groupIdentifier": "9c585e4c-fc02-35da-9770-ba275d14a6a7"
+        "groupIdentifier": "1d501ee3-2f49-35f3-b0aa-3716cd510bdc"
       },
       {
         "identifier": "7126c00a-c12e-3a2a-91d4-dea59e862831",
-        "instanceIdentifier": "38754868-01a2-1000-7d2e-936fc7d9fb40",
+        "instanceIdentifier": "385377f0-90ad-3545-78df-d15f408da585",
         "name": "ConsumeKafka_2_6",
         "comments": "",
-        "position": { "x": -32.0, "y": 112.0 },
+        "position": { "x": 624.0, "y": 104.0 },
         "type": "org.apache.nifi.processors.kafka.pubsub.ConsumeKafka_2_6",
         "bundle": {
           "group": "org.apache.nifi",
@@ -546,7 +656,7 @@
         "properties": {
           "header-name-regex": null,
           "Commit Offsets": "true",
-          "group.id": "nifi-clean-group",
+          "group.id": "nifi-clean-group-v2",
           "bootstrap.servers": "kafka:19092",
           "topic_type": "pattern",
           "sasl.kerberos.principal": null,
@@ -755,31 +865,99 @@
         "backoffMechanism": "PENALIZE_FLOWFILE",
         "maxBackoffPeriod": "10 mins",
         "componentType": "PROCESSOR",
-        "groupIdentifier": "9c585e4c-fc02-35da-9770-ba275d14a6a7"
+        "groupIdentifier": "1d501ee3-2f49-35f3-b0aa-3716cd510bdc"
       }
     ],
     "inputPorts": [],
     "outputPorts": [],
     "connections": [
       {
+        "identifier": "88c1759d-c7a9-39a7-8b5f-4f80a41e961f",
+        "instanceIdentifier": "42dd5b99-01a2-1000-24d9-1812f7f9fef6",
+        "name": "",
+        "source": {
+          "id": "980ef8e7-84e2-3a0c-9844-4f2d747f459b",
+          "type": "PROCESSOR",
+          "groupId": "1d501ee3-2f49-35f3-b0aa-3716cd510bdc",
+          "name": "Route-By-Topic",
+          "comments": "",
+          "instanceIdentifier": "42d8a458-01a2-1000-6a5a-3dc56856ee25"
+        },
+        "destination": {
+          "id": "85cc9e86-fc4f-3d59-94b1-2f4fd4c11473",
+          "type": "PROCESSOR",
+          "groupId": "1d501ee3-2f49-35f3-b0aa-3716cd510bdc",
+          "name": "UpdateRecord-DateOnly",
+          "comments": "",
+          "instanceIdentifier": "42db96de-01a2-1000-a6ed-62bbdc84721d"
+        },
+        "labelIndex": 1,
+        "zIndex": 0,
+        "selectedRelationships": ["unmatched"],
+        "backPressureObjectThreshold": 10000,
+        "backPressureDataSizeThreshold": "1 GB",
+        "flowFileExpiration": "0 sec",
+        "prioritizers": [],
+        "bends": [],
+        "loadBalanceStrategy": "DO_NOT_LOAD_BALANCE",
+        "partitioningAttribute": "",
+        "loadBalanceCompression": "DO_NOT_COMPRESS",
+        "componentType": "CONNECTION",
+        "groupIdentifier": "1d501ee3-2f49-35f3-b0aa-3716cd510bdc"
+      },
+      {
+        "identifier": "318eba44-74fa-31b0-9341-db066221e296",
+        "instanceIdentifier": "42dda614-01a2-1000-e760-33973820d217",
+        "name": "",
+        "source": {
+          "id": "85cc9e86-fc4f-3d59-94b1-2f4fd4c11473",
+          "type": "PROCESSOR",
+          "groupId": "1d501ee3-2f49-35f3-b0aa-3716cd510bdc",
+          "name": "UpdateRecord-DateOnly",
+          "comments": "",
+          "instanceIdentifier": "42db96de-01a2-1000-a6ed-62bbdc84721d"
+        },
+        "destination": {
+          "id": "81e61013-426e-3be9-a265-47a656a9badb",
+          "type": "PROCESSOR",
+          "groupId": "1d501ee3-2f49-35f3-b0aa-3716cd510bdc",
+          "name": "PublishKafka_2_6",
+          "comments": "",
+          "instanceIdentifier": "6ea6cc77-04a7-3c0a-ed25-0ec815b330e3"
+        },
+        "labelIndex": 1,
+        "zIndex": 0,
+        "selectedRelationships": ["success"],
+        "backPressureObjectThreshold": 10000,
+        "backPressureDataSizeThreshold": "1 GB",
+        "flowFileExpiration": "0 sec",
+        "prioritizers": [],
+        "bends": [],
+        "loadBalanceStrategy": "DO_NOT_LOAD_BALANCE",
+        "partitioningAttribute": "",
+        "loadBalanceCompression": "DO_NOT_COMPRESS",
+        "componentType": "CONNECTION",
+        "groupIdentifier": "1d501ee3-2f49-35f3-b0aa-3716cd510bdc"
+      },
+      {
         "identifier": "d6da5254-49d4-3e61-9575-e2e706c57473",
-        "instanceIdentifier": "389048cd-01a2-1000-e920-b3137af11327",
+        "instanceIdentifier": "a9a058ca-ee5b-3851-72c8-c9e21119c861",
         "name": "",
         "source": {
           "id": "ce02f8ab-0066-3eb3-82db-c015fb0cc42a",
           "type": "PROCESSOR",
-          "groupId": "9c585e4c-fc02-35da-9770-ba275d14a6a7",
+          "groupId": "1d501ee3-2f49-35f3-b0aa-3716cd510bdc",
           "name": "EvaluateJsonPath",
           "comments": "",
-          "instanceIdentifier": "387ab5ec-01a2-1000-57f6-5d10279b9bf9"
+          "instanceIdentifier": "d98edaa3-b593-3efe-3dc9-3923f731309c"
         },
         "destination": {
           "id": "a8843b79-9f96-3542-9245-e50eb08369d7",
           "type": "PROCESSOR",
-          "groupId": "9c585e4c-fc02-35da-9770-ba275d14a6a7",
+          "groupId": "1d501ee3-2f49-35f3-b0aa-3716cd510bdc",
           "name": "RouteOnAttribute",
           "comments": "",
-          "instanceIdentifier": "3880b157-01a2-1000-6db5-05ce64bbc68e"
+          "instanceIdentifier": "4b5a4e1d-4a6d-3f28-8d03-04d126cf7124"
         },
         "labelIndex": 1,
         "zIndex": 0,
@@ -793,95 +971,27 @@
         "partitioningAttribute": "",
         "loadBalanceCompression": "DO_NOT_COMPRESS",
         "componentType": "CONNECTION",
-        "groupIdentifier": "9c585e4c-fc02-35da-9770-ba275d14a6a7"
+        "groupIdentifier": "1d501ee3-2f49-35f3-b0aa-3716cd510bdc"
       },
       {
-        "identifier": "16227ad1-b630-3f08-8de2-a8ef5a8b12ac",
-        "instanceIdentifier": "38908ce2-01a2-1000-635a-cd6699643872",
-        "name": "",
-        "source": {
-          "id": "a8843b79-9f96-3542-9245-e50eb08369d7",
-          "type": "PROCESSOR",
-          "groupId": "9c585e4c-fc02-35da-9770-ba275d14a6a7",
-          "name": "RouteOnAttribute",
-          "comments": "",
-          "instanceIdentifier": "3880b157-01a2-1000-6db5-05ce64bbc68e"
-        },
-        "destination": {
-          "id": "6788dea8-61bc-3dbe-8014-59f015eb034d",
-          "type": "PROCESSOR",
-          "groupId": "9c585e4c-fc02-35da-9770-ba275d14a6a7",
-          "name": "DetectDuplicate",
-          "comments": "",
-          "instanceIdentifier": "388762ed-01a2-1000-0745-a61f4346b950"
-        },
-        "labelIndex": 1,
-        "zIndex": 0,
-        "selectedRelationships": ["valid"],
-        "backPressureObjectThreshold": 10000,
-        "backPressureDataSizeThreshold": "1 GB",
-        "flowFileExpiration": "0 sec",
-        "prioritizers": [],
-        "bends": [],
-        "loadBalanceStrategy": "DO_NOT_LOAD_BALANCE",
-        "partitioningAttribute": "",
-        "loadBalanceCompression": "DO_NOT_COMPRESS",
-        "componentType": "CONNECTION",
-        "groupIdentifier": "9c585e4c-fc02-35da-9770-ba275d14a6a7"
-      },
-      {
-        "identifier": "525b9766-bbd1-3bc1-a5ee-177925c36398",
-        "instanceIdentifier": "38900373-01a2-1000-5530-cb6f96b2ab92",
-        "name": "",
-        "source": {
-          "id": "7126c00a-c12e-3a2a-91d4-dea59e862831",
-          "type": "PROCESSOR",
-          "groupId": "9c585e4c-fc02-35da-9770-ba275d14a6a7",
-          "name": "ConsumeKafka_2_6",
-          "comments": "",
-          "instanceIdentifier": "38754868-01a2-1000-7d2e-936fc7d9fb40"
-        },
-        "destination": {
-          "id": "ce02f8ab-0066-3eb3-82db-c015fb0cc42a",
-          "type": "PROCESSOR",
-          "groupId": "9c585e4c-fc02-35da-9770-ba275d14a6a7",
-          "name": "EvaluateJsonPath",
-          "comments": "",
-          "instanceIdentifier": "387ab5ec-01a2-1000-57f6-5d10279b9bf9"
-        },
-        "labelIndex": 1,
-        "zIndex": 0,
-        "selectedRelationships": ["success"],
-        "backPressureObjectThreshold": 10000,
-        "backPressureDataSizeThreshold": "1 GB",
-        "flowFileExpiration": "0 sec",
-        "prioritizers": [],
-        "bends": [],
-        "loadBalanceStrategy": "DO_NOT_LOAD_BALANCE",
-        "partitioningAttribute": "",
-        "loadBalanceCompression": "DO_NOT_COMPRESS",
-        "componentType": "CONNECTION",
-        "groupIdentifier": "9c585e4c-fc02-35da-9770-ba275d14a6a7"
-      },
-      {
-        "identifier": "6ff8a3f0-e37b-379e-95cf-45fa1bc9b6ab",
-        "instanceIdentifier": "3890cb97-01a2-1000-6411-102986462426",
+        "identifier": "be6ac06e-eafc-3d4b-8ede-c8003d326bd5",
+        "instanceIdentifier": "42d9f91c-01a2-1000-8618-1f1dd0fd0bb4",
         "name": "",
         "source": {
           "id": "6788dea8-61bc-3dbe-8014-59f015eb034d",
           "type": "PROCESSOR",
-          "groupId": "9c585e4c-fc02-35da-9770-ba275d14a6a7",
+          "groupId": "1d501ee3-2f49-35f3-b0aa-3716cd510bdc",
           "name": "DetectDuplicate",
           "comments": "",
-          "instanceIdentifier": "388762ed-01a2-1000-0745-a61f4346b950"
+          "instanceIdentifier": "ed28fcd5-0cc9-36d7-5fe9-bfe2308368b3"
         },
         "destination": {
-          "id": "797be85a-abaa-340d-8e0e-6550d7b57377",
+          "id": "980ef8e7-84e2-3a0c-9844-4f2d747f459b",
           "type": "PROCESSOR",
-          "groupId": "9c585e4c-fc02-35da-9770-ba275d14a6a7",
-          "name": "UpdateRecord",
+          "groupId": "1d501ee3-2f49-35f3-b0aa-3716cd510bdc",
+          "name": "Route-By-Topic",
           "comments": "",
-          "instanceIdentifier": "388a383b-01a2-1000-cd65-81b2354d7b87"
+          "instanceIdentifier": "42d8a458-01a2-1000-6a5a-3dc56856ee25"
         },
         "labelIndex": 1,
         "zIndex": 0,
@@ -895,27 +1005,61 @@
         "partitioningAttribute": "",
         "loadBalanceCompression": "DO_NOT_COMPRESS",
         "componentType": "CONNECTION",
-        "groupIdentifier": "9c585e4c-fc02-35da-9770-ba275d14a6a7"
+        "groupIdentifier": "1d501ee3-2f49-35f3-b0aa-3716cd510bdc"
       },
       {
-        "identifier": "228e2c54-2568-3235-892b-e2841eb64296",
-        "instanceIdentifier": "389122ce-01a2-1000-29b0-cb25d897e810",
+        "identifier": "16227ad1-b630-3f08-8de2-a8ef5a8b12ac",
+        "instanceIdentifier": "93f0139a-c0b3-3657-a79a-368487e1017b",
         "name": "",
         "source": {
-          "id": "797be85a-abaa-340d-8e0e-6550d7b57377",
+          "id": "a8843b79-9f96-3542-9245-e50eb08369d7",
           "type": "PROCESSOR",
-          "groupId": "9c585e4c-fc02-35da-9770-ba275d14a6a7",
-          "name": "UpdateRecord",
+          "groupId": "1d501ee3-2f49-35f3-b0aa-3716cd510bdc",
+          "name": "RouteOnAttribute",
           "comments": "",
-          "instanceIdentifier": "388a383b-01a2-1000-cd65-81b2354d7b87"
+          "instanceIdentifier": "4b5a4e1d-4a6d-3f28-8d03-04d126cf7124"
         },
         "destination": {
-          "id": "81e61013-426e-3be9-a265-47a656a9badb",
+          "id": "6788dea8-61bc-3dbe-8014-59f015eb034d",
           "type": "PROCESSOR",
-          "groupId": "9c585e4c-fc02-35da-9770-ba275d14a6a7",
-          "name": "PublishKafka_2_6",
+          "groupId": "1d501ee3-2f49-35f3-b0aa-3716cd510bdc",
+          "name": "DetectDuplicate",
           "comments": "",
-          "instanceIdentifier": "388c0ce5-01a2-1000-cbee-7287ee8bf3ca"
+          "instanceIdentifier": "ed28fcd5-0cc9-36d7-5fe9-bfe2308368b3"
+        },
+        "labelIndex": 1,
+        "zIndex": 0,
+        "selectedRelationships": ["valid"],
+        "backPressureObjectThreshold": 10000,
+        "backPressureDataSizeThreshold": "1 GB",
+        "flowFileExpiration": "0 sec",
+        "prioritizers": [],
+        "bends": [],
+        "loadBalanceStrategy": "DO_NOT_LOAD_BALANCE",
+        "partitioningAttribute": "",
+        "loadBalanceCompression": "DO_NOT_COMPRESS",
+        "componentType": "CONNECTION",
+        "groupIdentifier": "1d501ee3-2f49-35f3-b0aa-3716cd510bdc"
+      },
+      {
+        "identifier": "525b9766-bbd1-3bc1-a5ee-177925c36398",
+        "instanceIdentifier": "4a8a00aa-f28e-36a3-1dea-dc124d676d43",
+        "name": "",
+        "source": {
+          "id": "7126c00a-c12e-3a2a-91d4-dea59e862831",
+          "type": "PROCESSOR",
+          "groupId": "1d501ee3-2f49-35f3-b0aa-3716cd510bdc",
+          "name": "ConsumeKafka_2_6",
+          "comments": "",
+          "instanceIdentifier": "385377f0-90ad-3545-78df-d15f408da585"
+        },
+        "destination": {
+          "id": "ce02f8ab-0066-3eb3-82db-c015fb0cc42a",
+          "type": "PROCESSOR",
+          "groupId": "1d501ee3-2f49-35f3-b0aa-3716cd510bdc",
+          "name": "EvaluateJsonPath",
+          "comments": "",
+          "instanceIdentifier": "d98edaa3-b593-3efe-3dc9-3923f731309c"
         },
         "labelIndex": 1,
         "zIndex": 0,
@@ -929,7 +1073,75 @@
         "partitioningAttribute": "",
         "loadBalanceCompression": "DO_NOT_COMPRESS",
         "componentType": "CONNECTION",
-        "groupIdentifier": "9c585e4c-fc02-35da-9770-ba275d14a6a7"
+        "groupIdentifier": "1d501ee3-2f49-35f3-b0aa-3716cd510bdc"
+      },
+      {
+        "identifier": "228e2c54-2568-3235-892b-e2841eb64296",
+        "instanceIdentifier": "8ce31181-6a2a-3ba6-e879-278d7e758283",
+        "name": "",
+        "source": {
+          "id": "797be85a-abaa-340d-8e0e-6550d7b57377",
+          "type": "PROCESSOR",
+          "groupId": "1d501ee3-2f49-35f3-b0aa-3716cd510bdc",
+          "name": "UpdateRecord",
+          "comments": "",
+          "instanceIdentifier": "cb5be9d5-d5e5-3245-f3ce-24044d4b1ad5"
+        },
+        "destination": {
+          "id": "81e61013-426e-3be9-a265-47a656a9badb",
+          "type": "PROCESSOR",
+          "groupId": "1d501ee3-2f49-35f3-b0aa-3716cd510bdc",
+          "name": "PublishKafka_2_6",
+          "comments": "",
+          "instanceIdentifier": "6ea6cc77-04a7-3c0a-ed25-0ec815b330e3"
+        },
+        "labelIndex": 1,
+        "zIndex": 0,
+        "selectedRelationships": ["success"],
+        "backPressureObjectThreshold": 10000,
+        "backPressureDataSizeThreshold": "1 GB",
+        "flowFileExpiration": "0 sec",
+        "prioritizers": [],
+        "bends": [],
+        "loadBalanceStrategy": "DO_NOT_LOAD_BALANCE",
+        "partitioningAttribute": "",
+        "loadBalanceCompression": "DO_NOT_COMPRESS",
+        "componentType": "CONNECTION",
+        "groupIdentifier": "1d501ee3-2f49-35f3-b0aa-3716cd510bdc"
+      },
+      {
+        "identifier": "124088b4-e8e4-360f-95c8-42a82895c8ed",
+        "instanceIdentifier": "42db216e-01a2-1000-9498-9d0ad65302c0",
+        "name": "",
+        "source": {
+          "id": "980ef8e7-84e2-3a0c-9844-4f2d747f459b",
+          "type": "PROCESSOR",
+          "groupId": "1d501ee3-2f49-35f3-b0aa-3716cd510bdc",
+          "name": "Route-By-Topic",
+          "comments": "",
+          "instanceIdentifier": "42d8a458-01a2-1000-6a5a-3dc56856ee25"
+        },
+        "destination": {
+          "id": "797be85a-abaa-340d-8e0e-6550d7b57377",
+          "type": "PROCESSOR",
+          "groupId": "1d501ee3-2f49-35f3-b0aa-3716cd510bdc",
+          "name": "UpdateRecord",
+          "comments": "",
+          "instanceIdentifier": "cb5be9d5-d5e5-3245-f3ce-24044d4b1ad5"
+        },
+        "labelIndex": 1,
+        "zIndex": 0,
+        "selectedRelationships": ["checkins"],
+        "backPressureObjectThreshold": 10000,
+        "backPressureDataSizeThreshold": "1 GB",
+        "flowFileExpiration": "0 sec",
+        "prioritizers": [],
+        "bends": [],
+        "loadBalanceStrategy": "DO_NOT_LOAD_BALANCE",
+        "partitioningAttribute": "",
+        "loadBalanceCompression": "DO_NOT_COMPRESS",
+        "componentType": "CONNECTION",
+        "groupIdentifier": "1d501ee3-2f49-35f3-b0aa-3716cd510bdc"
       }
     ],
     "labels": [],
@@ -937,7 +1149,7 @@
     "controllerServices": [
       {
         "identifier": "adc97888-6b37-3a35-9ab2-152a8a29ccf7",
-        "instanceIdentifier": "386a0eef-01a2-1000-e03f-1b90cfa9b519",
+        "instanceIdentifier": "f2ec4583-4abb-3b0b-b7c8-954ab00e024d",
         "name": "DistributedMapCacheClientService",
         "comments": "",
         "type": "org.apache.nifi.distributed.cache.client.DistributedMapCacheClientService",
@@ -999,11 +1211,11 @@
         "scheduledState": "DISABLED",
         "bulletinLevel": "WARN",
         "componentType": "CONTROLLER_SERVICE",
-        "groupIdentifier": "9c585e4c-fc02-35da-9770-ba275d14a6a7"
+        "groupIdentifier": "1d501ee3-2f49-35f3-b0aa-3716cd510bdc"
       },
       {
         "identifier": "78933533-52ba-3896-89f4-2164ec70446d",
-        "instanceIdentifier": "38642218-01a2-1000-74cb-7d672c129a35",
+        "instanceIdentifier": "554b121f-765e-36ba-c0ce-c777b9f40749",
         "name": "JsonTreeReader",
         "comments": "",
         "type": "org.apache.nifi.json.JsonTreeReader",
@@ -1134,11 +1346,11 @@
         "scheduledState": "DISABLED",
         "bulletinLevel": "WARN",
         "componentType": "CONTROLLER_SERVICE",
-        "groupIdentifier": "9c585e4c-fc02-35da-9770-ba275d14a6a7"
+        "groupIdentifier": "1d501ee3-2f49-35f3-b0aa-3716cd510bdc"
       },
       {
         "identifier": "2c58658b-a1db-30cc-9df9-135762248e2c",
-        "instanceIdentifier": "3865a56a-01a2-1000-be17-49621c2a0281",
+        "instanceIdentifier": "d4040ece-295a-3cd1-31a5-e24dd15ff275",
         "name": "JsonRecordSetWriter",
         "comments": "",
         "type": "org.apache.nifi.json.JsonRecordSetWriter",
@@ -1290,11 +1502,11 @@
         "scheduledState": "DISABLED",
         "bulletinLevel": "WARN",
         "componentType": "CONTROLLER_SERVICE",
-        "groupIdentifier": "9c585e4c-fc02-35da-9770-ba275d14a6a7"
+        "groupIdentifier": "1d501ee3-2f49-35f3-b0aa-3716cd510bdc"
       },
       {
         "identifier": "9219502d-8c00-3b0b-a298-03fbcf4474e6",
-        "instanceIdentifier": "3868c875-01a2-1000-0aa9-8909a260d060",
+        "instanceIdentifier": "313d4630-fe8f-3027-2e62-258170107dd2",
         "name": "DistributedMapCacheServer",
         "comments": "",
         "type": "org.apache.nifi.distributed.cache.server.map.DistributedMapCacheServer",
@@ -1353,7 +1565,7 @@
         "scheduledState": "DISABLED",
         "bulletinLevel": "WARN",
         "componentType": "CONTROLLER_SERVICE",
-        "groupIdentifier": "9c585e4c-fc02-35da-9770-ba275d14a6a7"
+        "groupIdentifier": "1d501ee3-2f49-35f3-b0aa-3716cd510bdc"
       }
     ],
     "variables": {},
