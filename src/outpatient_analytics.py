@@ -4,6 +4,10 @@ import pyspark.sql.functions as F
 from pyspark.sql import SparkSession
 from pyspark.sql.types import StringType, StructField, StructType
 
+#alert
+MAX_OUTPATIENT_WAITING_TIME = 30
+alerted_visits = set()
+
 KAFKA_BOOTSTRAP_SERVERS = os.getenv("KAFKA_BOOTSTRAP_SERVERS", "kafka:19092")
 INPUT_TOPICS = "clean.checkins,clean.consultations"
 CHECKPOINT_PATH = "/app/checkpoints/outpatient_postgres"
@@ -147,13 +151,106 @@ final_output = (
 #     .start()
 # )
 
+
+# def save_alerts_to_postgres(alerts_df):
+#     rows = alerts_df.collect()
+#     if not rows:
+#         return
+
+#     connection = None
+#     statement = None
+#     sql = """
+#         INSERT INTO outpatient_alerts (alert_key, alert_value)
+#         VALUES (?, ?)
+
+#         ON CONFLICT (alert_key) DO NOTHING
+#     """
+
+#     try:
+#         jvm = spark._jvm
+#         connection = jvm.java.sql.DriverManager.getConnection(
+#             POSTGRES_JDBC_URL,
+#             POSTGRES_USER,
+#             POSTGRES_PASSWORD
+#         )
+#         connection.setAutoCommit(False)
+#         statement = connection.prepareStatement(sql)
+#         for row in rows:
+#             statement.setString(1, row["key"])
+#             statement.setString(2, row["value"])
+#             statement.addBatch()
+
+#         statement.executeBatch()
+#         connection.commit()
+#         print(f"{len(rows)} outpatient alerts saved")
+
+#     except Exception:
+#         if connection is not None:
+#             connection.rollback()
+#         raise
+
+#     finally:
+#         if statement is not None:
+#             statement.close()
+#         if connection is not None:
+#             connection.close()
+
+
 def show_results(batch_df, batch_id):
     print(f"\n===== BATCH {batch_id} =====")
+    
+    batch_df.persist()
 
     batch_df.groupBy("metric_type").count().show()
 
     batch_df.show(20, truncate=False)
 
+      # Check outpatient waiting time
+    waiting_alerts = batch_df.filter(
+        (F.col("metric_type") == "PATIENT_WAITING_TIME") &
+        (F.col("duration_minutes") > MAX_OUTPATIENT_WAITING_TIME)
+    )
+
+    # Get visits that have not been alerted before
+    new_visits = [
+        row["visit_id"]
+        for row in waiting_alerts.select("visit_id").distinct().collect()
+        if row["visit_id"] not in alerted_visits
+    ]
+
+    if new_visits:
+        alerts_to_send = waiting_alerts.filter(
+            F.col("visit_id").isin(new_visits)
+        )
+
+        alert_messages = alerts_to_send.select(
+            F.concat(F.lit("OUTPATIENT_WAITING_DELAY:"), F.col("visit_id")).alias("key"),
+            F.to_json(
+                F.struct(
+                    F.lit("OUTPATIENT_WAITING_DELAY").alias("alert_type"),
+                    F.col("visit_id"),
+                    F.col("patient_id"),
+                    F.col("clinic"),
+                    F.col("doctor"),
+                    F.col("duration_minutes").alias("waiting_minutes"),
+                    F.date_format("event_time", "yyyy-MM-dd HH:mm:ss").alias("event_time")
+                )
+            ).alias("value")
+        )
+
+        alert_messages.write \
+            .format("kafka") \
+            .option("kafka.bootstrap.servers", KAFKA_BOOTSTRAP_SERVERS) \
+            .option("topic", "alerts") \
+            .save()
+         
+        # save_alerts_to_postgres(alert_messages)
+
+        alerted_visits.update(new_visits)
+
+        print(f"Sent {len(new_visits)} outpatient waiting alerts")
+
+    batch_df.unpersist()
 
 query = (
     final_output.writeStream
