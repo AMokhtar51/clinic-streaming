@@ -2,7 +2,7 @@
 
 Real-time analytics for outpatient clinic check-ins and hospital pharmacy prescription queues.
 
-```
+```text
 Generator -> Kafka (raw.*) -> NiFi (clean) -> Kafka (clean.*) -> Spark Streaming -> PostgreSQL + alerts
 ```
 
@@ -22,20 +22,20 @@ cd clinicflow-streaming
 docker compose up -d
 ```
 
-3. Open NiFi at https://localhost:8443/nifi (accept the certificate warning) and log in with `admin` / `adminadminadmin`.
+1. Open NiFi at <https://localhost:8443/nifi> (accept the certificate warning) and log in with `admin` / `adminadminadmin`.
 
 The first run downloads images (10 to 20 minutes). NiFi needs 1 to 3 minutes before its page loads. `kafka-init` exits after creating the topics, which is normal.
 
 ## Services
 
 | Service | From your computer | From inside Docker |
-|---|---|---|
+| --- | --- | --- |
 | Kafka | `localhost:9092` | `kafka:19092` |
 | PostgreSQL | `localhost:5432` | `postgres:5432` |
-| NiFi | https://localhost:8443/nifi | n/a |
-| Kafka UI | http://localhost:8080 | n/a |
-| pgAdmin | http://localhost:5050 (`demo@example.com` / `secret`) | n/a |
-| Spark UI (while a job runs) | http://localhost:4040 | n/a |
+| NiFi | <https://localhost:8443/nifi> | n/a |
+| Kafka UI | <http://localhost:8080> | n/a |
+| pgAdmin | <http://localhost:5050> (`demo@example.com` / `secret`) | n/a |
+| Spark UI (while a job runs) | <http://localhost:4040> | n/a |
 
 PostgreSQL login: database `clinicdb`, user `clinic`, password `clinic`.
 
@@ -105,7 +105,7 @@ docker compose exec postgres psql -U clinic -d clinicdb
 ## Daily Commands
 
 | Task | Command |
-|---|---|
+| --- | --- |
 | Start everything | `docker compose up -d` |
 | See what is running | `docker compose ps` |
 | Watch logs | `docker compose logs -f <service>` |
@@ -115,7 +115,7 @@ docker compose exec postgres psql -U clinic -d clinicdb
 
 ## Project Structure
 
-```
+```text
 clinicflow-streaming/
 ├── docker-compose.yml
 ├── README.md

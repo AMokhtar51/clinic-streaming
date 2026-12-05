@@ -1,7 +1,8 @@
 import os
-from pyspark.sql import SparkSession
+
 import pyspark.sql.functions as F
-from pyspark.sql.types import StructType, StructField, StringType
+from pyspark.sql import SparkSession
+from pyspark.sql.types import StringType, StructField, StructType
 
 KAFKA_BOOTSTRAP_SERVERS = os.getenv("KAFKA_BOOTSTRAP_SERVERS", "kafka:19092")
 INPUT_TOPICS = "clean.checkins,clean.consultations"
