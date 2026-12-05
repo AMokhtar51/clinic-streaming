@@ -1,5 +1,5 @@
 import json
-import time
+import os
 
 from pyspark.sql import SparkSession
 from pyspark.sql import functions as F
@@ -10,6 +10,11 @@ MAX_QUEUE_SIZE = 30
 
 KAFKA_BOOTSTRAP_SERVERS = "kafka:19092"
 ALERTS_TOPIC = "alerts"
+
+# PostgreSQL connection settings
+# POSTGRES_JDBC_URL = os.getenv("POSTGRES_JDBC_URL")
+# POSTGRES_USER = os.getenv("POSTGRES_USER")
+# POSTGRES_PASSWORD = os.getenv("POSTGRES_PASSWORD")
 
 alerted_prescriptions = set()
 queue_alert_active = False
@@ -80,12 +85,139 @@ prescription_metrics = pharmacy_df \
     )
 
 
+# def save_to_postgres(batch_df, batch_id):
+#     rows = batch_df.collect()
+#     if not rows:
+#         print(f"Batch {batch_id}: No metrics to save")
+#         return
+#
+#     connection = None
+#     statement = None
+#
+#     sql = """
+#         INSERT INTO pharmacy_metrics
+#         (prescription_id, received_time, started_time, ready_time,
+#          waiting_time, preparation_time, total_time)
+#         VALUES (?, ?, ?, ?, ?, ?, ?)
+#
+#         ON CONFLICT (prescription_id)
+#         DO UPDATE SET
+#             received_time = EXCLUDED.received_time,
+#             started_time = EXCLUDED.started_time,
+#             ready_time = EXCLUDED.ready_time,
+#             waiting_time = EXCLUDED.waiting_time,
+#             preparation_time = EXCLUDED.preparation_time,
+#             total_time = EXCLUDED.total_time
+#     """
+#
+#     try:
+#         jvm = spark._jvm
+#         connection = jvm.java.sql.DriverManager.getConnection(
+#             POSTGRES_JDBC_URL,
+#             POSTGRES_USER,
+#             POSTGRES_PASSWORD
+#         )
+#         connection.setAutoCommit(False)
+#         statement = connection.prepareStatement(sql)
+#
+#         for row in rows:
+#             statement.setString(1, row["prescription_id"])
+#
+#             for index, column in enumerate(
+#                 ["received_time", "started_time", "ready_time"], start=2
+#             ):
+#                 value = row[column]
+#                 if value is not None:
+#                     timestamp = jvm.java.sql.Timestamp.valueOf(
+#                         value.strftime("%Y-%m-%d %H:%M:%S")
+#                     )
+#                     statement.setTimestamp(index, timestamp)
+#                 else:
+#                     statement.setNull(
+#                         index, jvm.java.sql.Types.TIMESTAMP
+#                     )
+#
+#             for index, column in enumerate(
+#                 ["waiting_time", "preparation_time", "total_time"], start=5
+#             ):
+#                 value = row[column]
+#                 if value is not None:
+#                     statement.setDouble(index, float(value))
+#                 else:
+#                     statement.setNull(
+#                         index, jvm.java.sql.Types.DOUBLE
+#                     )
+#
+#             statement.addBatch()
+#
+#         statement.executeBatch()
+#         connection.commit()
+#         print(f"Batch {batch_id}: {len(rows)} metrics saved to PostgreSQL")
+#
+#     except Exception:
+#         if connection is not None:
+#             connection.rollback()
+#         raise
+#
+#     finally:
+#         if statement is not None:
+#             statement.close()
+#         if connection is not None:
+#             connection.close()
+
+# def save_alerts_to_postgres(alerts_df):
+#     rows = alerts_df.collect()
+#     if not rows:
+#         return
+#
+#     connection = None
+#     statement = None
+#
+#     sql = """
+#         INSERT INTO pharmacy_alerts (alert_key, alert_value)
+#         VALUES (?, ?)
+#         ON CONFLICT (alert_key) DO NOTHING
+#     """
+#
+#     try:
+#         jvm = spark._jvm
+#         connection = jvm.java.sql.DriverManager.getConnection(
+#             POSTGRES_JDBC_URL,
+#             POSTGRES_USER,
+#             POSTGRES_PASSWORD
+#         )
+#         connection.setAutoCommit(False)
+#         statement = connection.prepareStatement(sql)
+#
+#         for row in rows:
+#             statement.setString(1, row["key"])
+#             statement.setString(2, row["value"])
+#             statement.addBatch()
+#
+#         statement.executeBatch()
+#         connection.commit()
+#         print(f"{len(rows)} alerts saved to PostgreSQL")
+#
+#     except Exception:
+#         if connection is not None:
+#             connection.rollback()
+#         raise
+#
+#     finally:
+#         if statement is not None:
+#             statement.close()
+#         if connection is not None:
+#             connection.close()
+
+
 def publish_alerts(alerts_df):
     alerts_df.write \
         .format("kafka") \
         .option("kafka.bootstrap.servers", KAFKA_BOOTSTRAP_SERVERS) \
         .option("topic", ALERTS_TOPIC) \
         .save()
+    
+    # save_alerts_to_postgres(alerts_df)
 
 
 def process_batch(batch_df, batch_id):
@@ -94,6 +226,8 @@ def process_batch(batch_df, batch_id):
     if batch_df.isEmpty():
         return
 
+    # save_to_postgres(batch_df, batch_id)
+    
     batch_df.persist()
 
 
