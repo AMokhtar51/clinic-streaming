@@ -2,6 +2,8 @@ import os
 from pyspark.sql import SparkSession
 import pyspark.sql.functions as F
 from pyspark.sql.types import StructType, StructField, StringType
+import json
+import psycopg2
 
 #alert
 MAX_OUTPATIENT_WAITING_TIME = 30
@@ -9,7 +11,7 @@ alerted_visits = set()
 
 KAFKA_BOOTSTRAP_SERVERS = os.getenv("KAFKA_BOOTSTRAP_SERVERS", "kafka:19092")
 INPUT_TOPICS = "clean.checkins,clean.consultations"
-CHECKPOINT_PATH = "/app/checkpoints/outpatient_postgres"
+CHECKPOINT_PATH = "/app/checkpoints/outpatient_display"
 
 POSTGRES_JDBC_URL = os.getenv("POSTGRES_JDBC_URL")
 POSTGRES_USER = os.getenv("POSTGRES_USER")
@@ -81,124 +83,140 @@ final_output = (
 )
 
 
-# def save_to_postgres(batch_df, batch_id):
-#     rows = batch_df.collect()
-#     if not rows:
-#         print(f"Batch {batch_id}: No metrics to save")
-#         return
 
-#     connection = None
-#     statement = None
-#     sql = """
-#         INSERT INTO outpatient_metrics
-#         (visit_id, patient_id, clinic, doctor,
-#          metric_type, duration_minutes, event_time)
-#         VALUES (?, ?, ?, ?, ?, ?, ?)
+def save_to_postgres(batch_df, batch_id):
+    rows = batch_df.collect()
 
-#         ON CONFLICT (visit_id, metric_type)
-#         DO UPDATE SET
-#             patient_id = EXCLUDED.patient_id,
-#             clinic = EXCLUDED.clinic,
-#             doctor = EXCLUDED.doctor,
-#             duration_minutes = EXCLUDED.duration_minutes,
-#             event_time = EXCLUDED.event_time
-#     """
+    if not rows:
+        print(f"Batch {batch_id}: No metrics to save")
+        return
 
-#     try:
-#         jvm = spark._jvm
-#         connection = jvm.java.sql.DriverManager.getConnection(
-#             POSTGRES_JDBC_URL,
-#             POSTGRES_USER,
-#             POSTGRES_PASSWORD
-#         )
-#         connection.setAutoCommit(False)
-#         statement = connection.prepareStatement(sql)
-#         for row in rows:
-#             statement.setString(1, row["visit_id"])
-#             statement.setString(2, row["patient_id"])
-#             statement.setString(3, row["clinic"])
-#             statement.setString(4, row["doctor"])
-#             statement.setString(5, row["metric_type"])
-#             statement.setDouble(6, float(row["duration_minutes"]))
-#             timestamp = jvm.java.sql.Timestamp.valueOf(
-#                 row["event_time"].strftime("%Y-%m-%d %H:%M:%S")
-#             )
-#             statement.setTimestamp(7, timestamp)
-#             statement.addBatch()
+    connection = None
+    cursor = None
 
-#         statement.executeBatch()
-#         connection.commit()
-#         print(f"Batch {batch_id}: {len(rows)} metrics saved")
+    sql = """
+        INSERT INTO outpatient_metrics
+        (visit_id, patient_id, clinic, doctor,
+         metric_type, duration_minutes, event_time)
+        VALUES (%s, %s, %s, %s, %s, %s, %s)
 
-#     except Exception:
-#         if connection is not None:
-#             connection.rollback()
-#         raise
+        ON CONFLICT (visit_id, metric_type)
+        DO UPDATE SET
+            patient_id = EXCLUDED.patient_id,
+            clinic = EXCLUDED.clinic,
+            doctor = EXCLUDED.doctor,
+            duration_minutes = EXCLUDED.duration_minutes,
+            event_time = EXCLUDED.event_time
+    """
 
-#     finally:
-#         if statement is not None:
-#             statement.close()
-#         if connection is not None:
-#             connection.close()
+    try:
+        connection = psycopg2.connect(
+            host="postgres",
+            port=5432,
+            dbname="clinicdb",
+            user=POSTGRES_USER,
+            password=POSTGRES_PASSWORD
+        )
 
-# query = (
-#     final_output.writeStream
-#     .foreachBatch(save_to_postgres)
-#     .option("checkpointLocation", CHECKPOINT_PATH)
-#     .trigger(processingTime="5 seconds")
-#     .outputMode("update")
-#     .start()
-# )
+        cursor = connection.cursor()
+
+        values = [
+            (
+                row["visit_id"],
+                row["patient_id"],
+                row["clinic"],
+                row["doctor"],
+                row["metric_type"],
+                float(row["duration_minutes"]),
+                row["event_time"]
+            )
+            for row in rows
+        ]
+
+        cursor.executemany(sql, values)
+        connection.commit()
+
+        print(
+            f"Batch {batch_id}: {len(rows)} outpatient metrics "
+            "saved successfully!"
+        )
+
+    except Exception:
+        if connection is not None:
+            connection.rollback()
+        raise
+
+    finally:
+        if cursor is not None:
+            cursor.close()
+
+        if connection is not None:
+            connection.close()
 
 
-# def save_alerts_to_postgres(alerts_df):
-#     rows = alerts_df.collect()
-#     if not rows:
-#         return
 
-#     connection = None
-#     statement = None
-#     sql = """
-#         INSERT INTO outpatient_alerts (alert_key, alert_value)
-#         VALUES (?, ?)
+def save_alerts_to_postgres(alerts_df):
+    rows = alerts_df.collect()
 
-#         ON CONFLICT (alert_key) DO NOTHING
-#     """
+    if not rows:
+        return
 
-#     try:
-#         jvm = spark._jvm
-#         connection = jvm.java.sql.DriverManager.getConnection(
-#             POSTGRES_JDBC_URL,
-#             POSTGRES_USER,
-#             POSTGRES_PASSWORD
-#         )
-#         connection.setAutoCommit(False)
-#         statement = connection.prepareStatement(sql)
-#         for row in rows:
-#             statement.setString(1, row["key"])
-#             statement.setString(2, row["value"])
-#             statement.addBatch()
+    connection = None
+    cursor = None
 
-#         statement.executeBatch()
-#         connection.commit()
-#         print(f"{len(rows)} outpatient alerts saved")
+    sql = """
+        INSERT INTO alerts
+        (alert_key, alert_type, payload, event_time)
+        VALUES (%s, %s, %s::JSONB, %s::TIMESTAMP)
+        ON CONFLICT (alert_key) DO NOTHING
+    """
 
-#     except Exception:
-#         if connection is not None:
-#             connection.rollback()
-#         raise
+    try:
+        connection = psycopg2.connect(
+            host="postgres",
+            port=5432,
+            dbname="clinicdb",
+            user=POSTGRES_USER,
+            password=POSTGRES_PASSWORD
+        )
 
-#     finally:
-#         if statement is not None:
-#             statement.close()
-#         if connection is not None:
-#             connection.close()
+        cursor = connection.cursor()
 
+        values = []
+
+        for row in rows:
+            payload = json.loads(row["value"])
+
+            values.append((
+                row["key"],
+                payload["alert_type"],
+                row["value"],
+                payload.get("event_time")
+            ))
+
+        cursor.executemany(sql, values)
+        connection.commit()
+
+        print(f"{len(rows)} outpatient alerts saved successfully!")
+
+    except Exception:
+        if connection is not None:
+            connection.rollback()
+        raise
+
+    finally:
+        if cursor is not None:
+            cursor.close()
+
+        if connection is not None:
+            connection.close()
 
 def show_results(batch_df, batch_id):
     print(f"\n===== BATCH {batch_id} =====")
     
     batch_df.persist()
+
+    save_to_postgres(batch_df, batch_id)
 
     batch_df.groupBy("metric_type").count().show()
 
@@ -243,7 +261,7 @@ def show_results(batch_df, batch_id):
             .option("topic", "alerts") \
             .save()
          
-        # save_alerts_to_postgres(alert_messages)
+        save_alerts_to_postgres(alert_messages)
 
         alerted_visits.update(new_visits)
 
