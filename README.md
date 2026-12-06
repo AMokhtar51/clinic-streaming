@@ -3,145 +3,203 @@
 Real-time analytics for outpatient clinic check-ins and hospital pharmacy prescription queues.
 
 ```text
-Generator -> Kafka (raw.*) -> NiFi (clean) -> Kafka (clean.*) -> Spark Streaming -> PostgreSQL + alerts
+data/*.jsonl -> Kafka (raw.*) -> NiFi ETL -> Kafka (clean.*)
+             -> Spark Structured Streaming -> PostgreSQL + alerts
 ```
 
-**Metrics:** consultation duration, prescription preparation time, outpatient waiting delay, pharmacy queue length.
-**Alerts:** raised when waiting delays or pharmacy queues exceed a threshold.
+**Metrics:** outpatient waiting time, consultation duration, doctor averages, pharmacy waiting/preparation/total time, pharmacy queue length.
 
-## Quick Start
+**Alerts:** outpatient waiting delay over 30 minutes (including patients still waiting) and pharmacy queue length over 30.
 
-You only need **Docker Desktop**, **Git**, and **VS Code**. Kafka, NiFi, Spark, Python, Java, and PostgreSQL all run inside Docker.
+---
 
-1. Install [Docker Desktop](https://www.docker.com/products/docker-desktop/) (keep the WSL 2 default) and wait for **Engine running**.
-2. Clone and start:
+## Quick start
+
+**You need:** Docker Desktop (or Docker Engine) and Git.
+
+### 1. Start everything
 
 ```bash
-git clone https://github.com/AMokhtar51/clinic-streaming.git
-cd clinicflow-streaming
-docker compose up -d
+docker compose up -d --build
+docker compose ps
 ```
 
-1. Open NiFi at <https://localhost:8443/nifi> (accept the certificate warning) and log in with `admin` / `adminadminadmin`.
+Wait until `kafka` and `postgres` show `healthy`. The first run downloads images (10-20 min), and NiFi needs 1-3 more minutes after that.
 
-The first run downloads images (10 to 20 minutes). NiFi needs 1 to 3 minutes before its page loads. `kafka-init` exits after creating the topics, which is normal.
+### 2. Import the NiFi flow
 
-## Services
+1. Open <https://localhost:8443/nifi> (login: `admin` / `adminadminadmin`, accept the certificate warning).
+2. Drag `src/nifi/clinicflow-clean (v2).json` onto the canvas.
+3. Right-click the process group, open **Controller Services**, and enable all of them.
+4. Right-click the process group and press **Start**.
+
+### 3. Publish the data to Kafka
+
+```bash
+docker compose exec spark python3 src/producer.py
+```
+
+### 4. Run the Spark jobs
+
+```bash
+docker compose exec -d spark sh -c "/opt/spark/bin/spark-submit \
+  --packages org.apache.spark:spark-sql-kafka-0-10_2.13:4.0.1 \
+  src/outpatient_analytics.py > /tmp/outpatient.log 2>&1"
+
+docker compose exec -d spark sh -c "/opt/spark/bin/spark-submit \
+  --packages org.apache.spark:spark-sql-kafka-0-10_2.13:4.0.1 \
+  src/pharmacy_streaming.py > /tmp/pharmacy.log 2>&1"
+```
+
+Watch the logs with `docker compose exec spark tail -f /tmp/outpatient.log` (or `/tmp/pharmacy.log`).
+
+### 5. Check the results
+
+```bash
+docker compose exec postgres psql -U clinic -d clinicdb -c \
+  "SELECT
+     (SELECT count(*) FROM outpatient_metrics) AS outpatient_metrics,
+     (SELECT count(*) FROM doctor_stats)        AS doctor_stats,
+     (SELECT count(*) FROM pharmacy_metrics)    AS pharmacy_metrics,
+     (SELECT count(*) FROM alerts)              AS alerts;"
+```
+
+Expected for the committed dataset:
+
+| Table | Rows |
+| --- | --- |
+| `outpatient_metrics` | 1000 |
+| `doctor_stats` | 13 |
+| `pharmacy_metrics` | 337 |
+| `alerts` | 200 |
+
+Read the alerts topic:
+
+```bash
+docker compose exec kafka /opt/kafka/bin/kafka-console-consumer.sh \
+  --bootstrap-server localhost:9092 --topic alerts --from-beginning
+```
+
+### Stop and reset
+
+```bash
+docker compose down        # stop, keep data
+docker compose down -v     # full reset (re-import the NiFi flow afterwards)
+```
+
+---
+
+## Services and ports
 
 | Service | From your computer | From inside Docker |
 | --- | --- | --- |
 | Kafka | `localhost:9092` | `kafka:19092` |
 | PostgreSQL | `localhost:5432` | `postgres:5432` |
-| NiFi | <https://localhost:8443/nifi> | n/a |
+| NiFi | <https://localhost:8443/nifi> | `https://nifi:8443` |
 | Kafka UI | <http://localhost:8080> | n/a |
-| pgAdmin | <http://localhost:5050> (`demo@example.com` / `secret`) | n/a |
-| Spark UI (while a job runs) | <http://localhost:4040> | n/a |
+| pgAdmin | <http://localhost:5050> | n/a |
+| Spark UI | <http://localhost:4040> | n/a |
 
 PostgreSQL login: database `clinicdb`, user `clinic`, password `clinic`.
 
-**Inside a container, `localhost` means that container itself.** In NiFi and in code running in the Spark container, use `kafka:19092` and `postgres:5432`. The Spark container already has `KAFKA_BOOTSTRAP_SERVERS` and `POSTGRES_*` environment variables set.
+Inside a container, `localhost` means that container itself, so use `kafka:19092` and `postgres:5432` there.
 
-## Kafka Topics
+---
 
-Created automatically at startup (edit the list under `kafka-init` in `docker-compose.yml`).
+## Kafka topics
 
 | Topic | Description |
-| :--- | :--- |
+| --- | --- |
 | `raw.checkins`, `raw.consultations`, `raw.pharmacy` | Raw events from the producer |
-| `clean.checkins`, `clean.consultations`, `clean.pharmacy` | Validated events from NiFi |
+| `clean.checkins`, `clean.consultations`, `clean.pharmacy` | Cleaned events from NiFi |
 | `alerts` | Threshold alerts from Spark |
 
-Browse messages in Kafka UI.
+---
 
 ## Data
 
-One JSON event per line, sorted by `event_time` (`YYYY-MM-DDTHH:MM:SS`). `visit_id` links all three files.
+One JSON event per line, sorted by `event_time`. `visit_id` links the three files.
 
 | File | Event types |
-| :--- | :--- |
-| `checkins.jsonl` | CHECKIN |
-| `consultations.jsonl` | CONSULT_START, CONSULT_END |
-| `pharmacy.jsonl` | RX_RECEIVED, PREP_STARTED, RX_READY |
-
-**Intentionally dirty (for NiFi to fix):** null patient names, lowercase clinic names, duplicate events, and about 1% of timestamps in `dd/mm/YYYY HH:MM` format.
-**Intentional alert cases:** about 5% of waits and pharmacy delays are very long, with an arrival peak near 11:30.
-
-## Working on the Project
-
-Edit files in `src/` with VS Code. The Spark container sees changes instantly.
-
-**Generate data:**
-
-```bash
-docker compose exec spark python src/generator.py --visits 1000 --seed 42 --out data
-```
-
-**Publish data to Kafka** (replays events paced by `event_time`):
-
-```bash
-docker compose exec spark python src/producer.py
-```
-
-Running the producer twice adds every event twice. To start clean, use `docker compose down -v`.
-
-**Run a Spark job:**
-
-```bash
-docker compose exec spark /opt/spark/bin/spark-submit \
-  --packages org.apache.spark:spark-sql-kafka-0-10_2.13:4.0.1,org.postgresql:postgresql:42.7.4 \
-  src/your_job.py
-```
-
-**NiFi:** consume `raw.*` and publish to `clean.*`, using `kafka:19092` as the broker in the Kafka processors. Export finished flows as JSON into `nifi/` and commit them.
-
-**PostgreSQL:** put table definitions in `sql/`. They run only the first time the database is created. Open a SQL shell with:
-
-```bash
-docker compose exec postgres psql -U clinic -d clinicdb
-```
-
-**Add a Python package:** add it to the `pip install` line of the `spark` service in `docker-compose.yml`, then run `docker compose up -d`.
-
-## Daily Commands
-
-| Task | Command |
 | --- | --- |
-| Start everything | `docker compose up -d` |
-| See what is running | `docker compose ps` |
-| Watch logs | `docker compose logs -f <service>` |
-| Stop (keeps everything) | `docker compose stop` |
-| Remove containers (keeps data) | `docker compose down` |
-| **Erase all data** | `docker compose down -v` |
+| `data/checkins.jsonl` | `CHECKIN` |
+| `data/consultations.jsonl` | `CONSULT_START`, `CONSULT_END` |
+| `data/pharmacy.jsonl` | `RX_RECEIVED`, `PREP_STARTED`, `RX_READY` |
 
-## Project Structure
+The generator adds some dirty data on purpose (null names, lowercase clinics, duplicates, odd timestamps). NiFi fixes null names, clinic casing and timestamps, and removes duplicates.
+
+To regenerate the data:
+
+```bash
+docker compose exec spark python3 src/generator.py --visits 1000 --seed 42 --out data
+```
+
+---
+
+## Alert rules
+
+| Condition | Alert key |
+| --- | --- |
+| Waiting time over 30 minutes | `OUTPATIENT_WAITING_DELAY:<visit_id>` |
+| Checked in, never started consultation, waited over 30 minutes | `OUTPATIENT_WAITING_DELAY:<visit_id>` |
+| Pharmacy queue length over 30 | `PHARMACY_QUEUE_LENGTH` |
+
+Alerts go to the Kafka `alerts` topic and the PostgreSQL `alerts` table. Reruns do not create duplicate rows.
+
+---
+
+## Database
+
+Schema: [`sql/schema.sql`](sql/schema.sql)
+
+| Table | Primary key | Contents |
+| --- | --- | --- |
+| `outpatient_metrics` | `(visit_id, metric_type)` | waiting time / consultation duration |
+| `doctor_stats` | `doctor` | average consultation time and count |
+| `pharmacy_metrics` | `prescription_id` | waiting, preparation, total time |
+| `alerts` | `alert_key` | alert type, JSON payload, event time |
+
+---
+
+## Project structure
 
 ```text
-clinicflow-streaming/
+clinic-streaming/
 ├── docker-compose.yml
+├── requirements.txt
 ├── README.md
-├── data/        generated JSONL files
-├── src/         generator.py, producer.py, Spark jobs
-├── sql/         PostgreSQL init scripts
-└── nifi/        exported NiFi flows
+├── data/                  source data (JSONL)
+├── sql/
+│   └── schema.sql
+└── src/
+    ├── generator.py
+    ├── producer.py
+    ├── outpatient_analytics.py
+    ├── pharmacy_streaming.py
+    └── nifi/
+        └── clinicflow-clean (v2).json
 ```
+
+---
+
+## Status
+
+- [x] Data generator
+- [x] Kafka producer
+- [x] NiFi ETL flow
+- [x] Spark Streaming analytics
+- [x] PostgreSQL storage
+- [x] Alerting (outpatient waiting, pending patients, pharmacy queue)
+
+---
 
 ## Team
 
 | Person | Responsibility |
-| :--- | :--- |
+| --- | --- |
 | Abdelrahman | Timestamped clinic and pharmacy source data |
 | Habiba | Kafka setup and publishing source data to raw topics |
 | Marwan | NiFi ETL then publishing cleaned topics with NiFi JSON |
 | Basmala | Spark outpatient analytics (waiting times, consultation durations) |
 | Maya | Spark pharmacy analytics and alerts |
 | Ganna | Storing results in PostgreSQL |
-
-## Status
-
-- [x] Data generator
-- [x] Kafka producer
-- [ ] NiFi ETL flow
-- [ ] Spark Streaming analytics
-- [ ] PostgreSQL storage
-- [ ] Alerting
-- [ ] Demo and documentation

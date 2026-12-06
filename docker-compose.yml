@@ -68,6 +68,18 @@ services:
       kafka:
         condition: service_healthy
 
+  db-init:
+    image: postgres:16
+    depends_on:
+      postgres:
+        condition: service_healthy
+    environment:
+      PGPASSWORD: ${POSTGRES_PASSWORD:-clinic}
+    volumes:
+      - ./sql/schema.sql:/schema.sql:ro
+    command: psql -h postgres -U clinic -d clinicdb -f /schema.sql
+    restart: "no"
+    
   postgres:
     image: postgres:16
     ports:

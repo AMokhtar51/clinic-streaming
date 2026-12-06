@@ -146,11 +146,18 @@
         },
         "properties": {
           "record-writer": "2c58658b-a1db-30cc-9df9-135762248e2c",
+          "/clinic": "${field.value:substring(0,1):toUpper()}${field.value:substring(1):toLower()}",
           "/event_time": "${field.value:matches('\\d{2}/\\d{2}/\\d{4}.*'):ifElse(${field.value:toDate('dd/MM/yyyy HH:mm'):format(\"yyyy-MM-dd'T'HH:mm:ss\")}, ${field.value})}",
           "record-reader": "78933533-52ba-3896-89f4-2164ec70446d",
           "replacement-value-strategy": "literal-value"
         },
         "propertyDescriptors": {
+          "/clinic": {
+            "name": "/clinic",
+            "displayName": "/clinic",
+            "identifiesControllerService": false,
+            "sensitive": false
+          },
           "record-writer": {
             "name": "record-writer",
             "displayName": "Record Writer",
@@ -255,7 +262,7 @@
           "version": "1.28.0"
         },
         "properties": {
-          "Cache Entry Identifier": "${visit_id}-${event_type}",
+          "Cache Entry Identifier": "${prescription_id:isEmpty():ifElse(${visit_id}, ${prescription_id})}-${event_type}",
           "Cache The Entry Identifier": "true",
           "Age Off Duration": "1 hour",
           "FlowFile Description": "",
@@ -326,6 +333,7 @@
         "properties": {
           "Destination": "flowfile-attribute",
           "event_type": "$.event_type",
+          "prescription_id": "$.prescription_id",
           "Max String Length": "20 MB",
           "Return Type": "auto-detect",
           "Null Value Representation": "empty string",
@@ -343,6 +351,12 @@
           "event_type": {
             "name": "event_type",
             "displayName": "event_type",
+            "identifiesControllerService": false,
+            "sensitive": false
+          },
+          "prescription_id": {
+            "name": "prescription_id",
+            "displayName": "prescription_id",
             "identifiesControllerService": false,
             "sensitive": false
           },
@@ -430,7 +444,7 @@
           "transactional-id-prefix": null,
           "ack.wait.time": "5 secs",
           "sasl.username": null,
-          "use-transactions": "true",
+          "use-transactions": "false",
           "acks": "all",
           "aws.profile.name": null,
           "security.protocol": "PLAINTEXT",
