@@ -1,5 +1,7 @@
+
 import json
 import os
+import psycopg2
 
 from pyspark.sql import SparkSession
 from pyspark.sql import functions as F
@@ -10,10 +12,11 @@ MAX_QUEUE_SIZE = 30
 KAFKA_BOOTSTRAP_SERVERS = "kafka:19092"
 ALERTS_TOPIC = "alerts"
 
-# PostgreSQL connection settings
-# POSTGRES_JDBC_URL = os.getenv("POSTGRES_JDBC_URL")
-# POSTGRES_USER = os.getenv("POSTGRES_USER")
-# POSTGRES_PASSWORD = os.getenv("POSTGRES_PASSWORD")
+POSTGRES_HOST = os.getenv("POSTGRES_HOST", "postgres")
+POSTGRES_PORT = os.getenv("POSTGRES_PORT", "5432")
+POSTGRES_DB = os.getenv("POSTGRES_DB", "clinicdb")
+POSTGRES_USER = os.getenv("POSTGRES_USER", "clinic")
+POSTGRES_PASSWORD = os.getenv("POSTGRES_PASSWORD", "clinic")
 
 queue_alert_active = False
 
@@ -32,7 +35,6 @@ pharmacy_schema = StructType([
     StructField("event_time", StringType(), True)
 ])
 
-# raw.no38 .option("maxOffsetsPerTrigger", 500)  # Limits messages per trigger for testing; not needed when running the producer live.
 kafka_df = spark.readStream \
     .format("kafka") \
     .option("kafka.bootstrap.servers", KAFKA_BOOTSTRAP_SERVERS) \
@@ -58,9 +60,7 @@ pharmacy_df = parsed_df \
         "event_time",
         F.try_to_timestamp(F.col("event_time"))
     ) \
-    .filter(
-        F.col("event_time").isNotNull()
-    )
+    .filter(F.col("event_time").isNotNull())
 
 prescription_metrics = pharmacy_df \
     .groupBy("prescription_id") \
@@ -83,129 +83,106 @@ prescription_metrics = pharmacy_df \
     )
 
 
-# def save_to_postgres(batch_df, batch_id):
-#     rows = batch_df.collect()
-#     if not rows:
-#         print(f"Batch {batch_id}: No metrics to save")
-#         return
-#
-#     connection = None
-#     statement = None
-#
-#     sql = """
-#         INSERT INTO pharmacy_metrics
-#         (prescription_id, received_time, started_time, ready_time,
-#          waiting_time, preparation_time, total_time)
-#         VALUES (?, ?, ?, ?, ?, ?, ?)
-#
-#         ON CONFLICT (prescription_id)
-#         DO UPDATE SET
-#             received_time = EXCLUDED.received_time,
-#             started_time = EXCLUDED.started_time,
-#             ready_time = EXCLUDED.ready_time,
-#             waiting_time = EXCLUDED.waiting_time,
-#             preparation_time = EXCLUDED.preparation_time,
-#             total_time = EXCLUDED.total_time
-#     """
-#
-#     try:
-#         jvm = spark._jvm
-#         connection = jvm.java.sql.DriverManager.getConnection(
-#             POSTGRES_JDBC_URL,
-#             POSTGRES_USER,
-#             POSTGRES_PASSWORD
-#         )
-#         connection.setAutoCommit(False)
-#         statement = connection.prepareStatement(sql)
-#
-#         for row in rows:
-#             statement.setString(1, row["prescription_id"])
-#
-#             for index, column in enumerate(
-#                 ["received_time", "started_time", "ready_time"], start=2
-#             ):
-#                 value = row[column]
-#                 if value is not None:
-#                     timestamp = jvm.java.sql.Timestamp.valueOf(
-#                         value.strftime("%Y-%m-%d %H:%M:%S")
-#                     )
-#                     statement.setTimestamp(index, timestamp)
-#                 else:
-#                     statement.setNull(
-#                         index, jvm.java.sql.Types.TIMESTAMP
-#                     )
-#
-#             for index, column in enumerate(
-#                 ["waiting_time", "preparation_time", "total_time"], start=5
-#             ):
-#                 value = row[column]
-#                 if value is not None:
-#                     statement.setDouble(index, float(value))
-#                 else:
-#                     statement.setNull(
-#                         index, jvm.java.sql.Types.DOUBLE
-#                     )
-#
-#             statement.addBatch()
-#
-#         statement.executeBatch()
-#         connection.commit()
-#         print(f"Batch {batch_id}: {len(rows)} metrics saved to PostgreSQL")
-#
-#     except Exception:
-#         if connection is not None:
-#             connection.rollback()
-#         raise
-#
-#     finally:
-#         if statement is not None:
-#             statement.close()
-#         if connection is not None:
-#             connection.close()
+def get_db_connection():
+    return psycopg2.connect(
+        host=POSTGRES_HOST,
+        port=POSTGRES_PORT,
+        dbname=POSTGRES_DB,
+        user=POSTGRES_USER,
+        password=POSTGRES_PASSWORD
+    )
 
-# def save_alerts_to_postgres(alerts_df):
-#     rows = alerts_df.collect()
-#     if not rows:
-#         return
-#
-#     connection = None
-#     statement = None
-#
-#     sql = """
-#         INSERT INTO pharmacy_alerts (alert_key, alert_value)
-#         VALUES (?, ?)
-#         ON CONFLICT (alert_key) DO NOTHING
-#     """
-#
-#     try:
-#         jvm = spark._jvm
-#         connection = jvm.java.sql.DriverManager.getConnection(
-#             POSTGRES_JDBC_URL,
-#             POSTGRES_USER,
-#             POSTGRES_PASSWORD
-#         )
-#         connection.setAutoCommit(False)
-#         statement = connection.prepareStatement(sql)
-#
-#         for row in rows:
-#             statement.setString(1, row["key"])
-#             statement.setString(2, row["value"])
-#             statement.addBatch()
-#
-#         statement.executeBatch()
-#         connection.commit()
-#         print(f"{len(rows)} alerts saved to PostgreSQL")
-#
-#     except Exception:
-#         if connection is not None:
-#             connection.rollback()
-#         raise
-#
-#     finally:
-#         if statement is not None:
-#             statement.close()
-#         if connection is not None:
-#             connection.close()
+
+def save_to_postgres(batch_df, batch_id):
+    rows = batch_df.collect()
+
+    if not rows:
+        return
+
+    sql = """
+        INSERT INTO pharmacy_metrics
+        (prescription_id, received_time, started_time, ready_time,
+         waiting_time, preparation_time, total_time)
+        VALUES (%s, %s, %s, %s, %s, %s, %s)
+        ON CONFLICT (prescription_id)
+        DO UPDATE SET
+            received_time = EXCLUDED.received_time,
+            started_time = EXCLUDED.started_time,
+            ready_time = EXCLUDED.ready_time,
+            waiting_time = EXCLUDED.waiting_time,
+            preparation_time = EXCLUDED.preparation_time,
+            total_time = EXCLUDED.total_time
+    """
+
+    connection = None
+
+    try:
+        connection = get_db_connection()
+
+        with connection.cursor() as cursor:
+            for row in rows:
+                cursor.execute(sql, (
+                    row["prescription_id"],
+                    row["received_time"],
+                    row["started_time"],
+                    row["ready_time"],
+                    float(row["waiting_time"]) if row["waiting_time"] is not None else None,
+                    float(row["preparation_time"]) if row["preparation_time"] is not None else None,
+                    float(row["total_time"]) if row["total_time"] is not None else None
+                ))
+
+        connection.commit()
+        print(f"Batch {batch_id}: {len(rows)} pharmacy metrics saved successfully!")
+
+    except Exception:
+        if connection is not None:
+            connection.rollback()
+        raise
+
+    finally:
+        if connection is not None:
+            connection.close()
+
+
+def save_alerts_to_postgres(alerts_df):
+    rows = alerts_df.collect()
+
+    if not rows:
+        return
+
+    sql = """
+        INSERT INTO alerts (alert_key, alert_type, payload, event_time)
+        VALUES (%s, %s, %s::JSONB, %s::TIMESTAMP)
+        ON CONFLICT (alert_key) DO NOTHING
+    """
+
+    connection = None
+
+    try:
+        connection = get_db_connection()
+
+        with connection.cursor() as cursor:
+            for row in rows:
+                payload = json.loads(row["value"])
+
+                cursor.execute(sql, (
+                    row["key"],
+                    payload["alert_type"],
+                    json.dumps(payload),
+                    payload.get("event_time")
+                ))
+
+        connection.commit()
+        print(f"{len(rows)} pharmacy alerts saved successfully!")
+
+    except Exception:
+        if connection is not None:
+            connection.rollback()
+        raise
+
+    finally:
+        if connection is not None:
+            connection.close()
 
 
 def publish_alerts(alerts_df):
@@ -214,8 +191,8 @@ def publish_alerts(alerts_df):
         .option("kafka.bootstrap.servers", KAFKA_BOOTSTRAP_SERVERS) \
         .option("topic", ALERTS_TOPIC) \
         .save()
-    
-    # save_alerts_to_postgres(alerts_df)
+
+    save_alerts_to_postgres(alerts_df)
 
 
 def process_batch(batch_df, batch_id):
@@ -223,57 +200,65 @@ def process_batch(batch_df, batch_id):
 
     if batch_df.isEmpty():
         return
-    
+
     batch_df.persist()
-    
- # save_to_postgres(batch_df, batch_id)
 
-    queue_length = batch_df.filter(
-        F.col("received_time").isNotNull() & F.col("started_time").isNull()
-    ).count()
+    try:
+        save_to_postgres(batch_df, batch_id)
 
-    as_of = batch_df.agg(
-        F.max(F.greatest("received_time", "started_time", "ready_time"))
-    ).first()[0]
+        queue_length = batch_df.filter(
+            F.col("received_time").isNotNull() &
+            F.col("started_time").isNull()
+        ).count()
 
+        as_of = batch_df.agg(
+            F.max(F.greatest("received_time", "started_time", "ready_time"))
+        ).first()[0]
 
-    print(f"\n===== BATCH {batch_id} | data up to {as_of} =====")
-    print(f"Prescriptions: {batch_df.count()} | Queue length: {queue_length}")
+        print(f"\n===== BATCH {batch_id} | data up to {as_of} =====")
+        print(f"Prescriptions: {batch_df.count()} | Queue length: {queue_length}")
 
-   
-    if queue_length > MAX_QUEUE_SIZE:
-        print(f"WARNING: Long Pharmacy Queue ({queue_length} > {MAX_QUEUE_SIZE})")
-        if not queue_alert_active:
-            alert = {
-                "alert_type": "PHARMACY_QUEUE_LENGTH",
-                "value": queue_length,
-                "threshold": MAX_QUEUE_SIZE,
-                "event_time": str(as_of),
-                "message": f"{queue_length} prescriptions waiting (limit {MAX_QUEUE_SIZE})"
-            }
-            publish_alerts(spark.createDataFrame(
-                [(f"Long Pharmacy Queue:{as_of}", json.dumps(alert))],
-                "key string, value string"
-            ))
-            queue_alert_active = True
-            print("-> queue alert sent to Kafka topic 'alerts'")
-    elif queue_alert_active:
-        queue_alert_active = False
-        print("Queue is back to normal")
+        if queue_length > MAX_QUEUE_SIZE:
+            print(f"WARNING: Long Pharmacy Queue ({queue_length} > {MAX_QUEUE_SIZE})")
 
-    batch_df.select(
-        F.round(F.avg("waiting_time"), 2).alias("avg_waiting"),
-        F.round(F.max("waiting_time"), 2).alias("max_waiting"),
-        F.round(F.avg("preparation_time"), 2).alias("avg_preparation"),
-        F.round(F.avg("total_time"), 2).alias("avg_total")
-    ).show()
+            if not queue_alert_active:
+                alert = {
+                    "alert_type": "PHARMACY_QUEUE_LENGTH",
+                    "value": queue_length,
+                    "threshold": MAX_QUEUE_SIZE,
+                    "event_time": str(as_of),
+                    "message": f"{queue_length} prescriptions waiting (limit {MAX_QUEUE_SIZE})"
+                }
 
-    batch_df.unpersist()
+                alert_df = spark.createDataFrame(
+                    [(f"Long Pharmacy Queue:{as_of}", json.dumps(alert))],
+                    "key string, value string"
+                )
+
+                publish_alerts(alert_df)
+                queue_alert_active = True
+
+                print("-> Queue alert sent to Kafka and PostgreSQL")
+
+        elif queue_alert_active:
+            queue_alert_active = False
+            print("Queue is back to normal")
+
+        batch_df.select(
+            F.round(F.avg("waiting_time"), 2).alias("avg_waiting"),
+            F.round(F.max("waiting_time"), 2).alias("max_waiting"),
+            F.round(F.avg("preparation_time"), 2).alias("avg_preparation"),
+            F.round(F.avg("total_time"), 2).alias("avg_total")
+        ).show()
+
+    finally:
+        batch_df.unpersist()
+
 
 query = prescription_metrics.writeStream \
     .foreachBatch(process_batch) \
     .outputMode("complete") \
-    .option("checkpointLocation", f"/app/checkpoints/pharmacy_R2") \
+    .option("checkpointLocation", "/app/checkpoints/pharmacy_R2") \
     .trigger(processingTime="10 seconds") \
     .start()
 
