@@ -37,6 +37,13 @@ CREATE TABLE IF NOT EXISTS pharmacy_metrics (
     total_time NUMERIC(10,2)
 );
 
+CREATE TABLE IF NOT EXISTS doctor_stats (
+    doctor VARCHAR(100) PRIMARY KEY,
+    avg_consultation_minutes NUMERIC(10,2),
+    num_consultations INTEGER,
+    updated_at TIMESTAMP DEFAULT NOW()
+);
+
 CREATE TABLE IF NOT EXISTS alerts (
     alert_id BIGINT GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
     alert_key VARCHAR(255) NOT NULL UNIQUE,
