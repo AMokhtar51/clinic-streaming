@@ -80,10 +80,29 @@ services:
       - pgdata:/var/lib/postgresql/data
       - ./sql:/docker-entrypoint-initdb.d:ro
     healthcheck:
-      test: ["CMD-SHELL", "pg_isready -U clinic -d clinicdb"]
+      test: ["CMD-SHELL", "pg_isready -U clinic -d postgres"]
       interval: 5s
       timeout: 5s
       retries: 10
+
+  db-init:
+    image: postgres:16
+    depends_on:
+      postgres:
+        condition: service_healthy
+    environment:
+      PGPASSWORD: clinic
+    restart: unless-stopped
+    volumes:
+      - ./src/db-init.sh:/scripts/db-init.sh:ro
+    entrypoint: ["/bin/sh", "/scripts/db-init.sh"]
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -h postgres -U clinic -d clinicdb"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+      start_period: 10s
+
 
   pgadmin:
     image: dpage/pgadmin4:9.8
@@ -104,7 +123,7 @@ services:
         target: /pgadmin4/servers.json
         mode: 0444
     depends_on:
-      postgres:
+      db-init:
         condition: service_healthy
 
   spark:
@@ -138,7 +157,7 @@ services:
     depends_on:
       kafka:
         condition: service_healthy
-      postgres:
+      db-init:
         condition: service_healthy
 
 configs:
