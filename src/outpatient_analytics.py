@@ -1,9 +1,10 @@
-import os
-from pyspark.sql import SparkSession
-import pyspark.sql.functions as F
-from pyspark.sql.types import StructType, StructField, StringType
 import json
+import os
+
 import psycopg2
+import pyspark.sql.functions as F
+from pyspark.sql import SparkSession
+from pyspark.sql.types import StringType, StructField, StructType
 
 #alert
 MAX_OUTPATIENT_WAITING_TIME = 30
@@ -11,9 +12,11 @@ alerted_visits = set()
 
 KAFKA_BOOTSTRAP_SERVERS = os.getenv("KAFKA_BOOTSTRAP_SERVERS", "kafka:19092")
 INPUT_TOPICS = "clean.checkins,clean.consultations"
-CHECKPOINT_PATH = "/app/checkpoints/outpatient_display"
+CHECKPOINT_PATH = "/app/checkpoints/outpatient_display_v2"
 
-POSTGRES_JDBC_URL = os.getenv("POSTGRES_JDBC_URL")
+POSTGRES_HOST = os.getenv("POSTGRES_HOST", "postgres")
+POSTGRES_PORT = int(os.getenv("POSTGRES_PORT", "5432"))
+POSTGRES_DB = os.getenv("POSTGRES_DB", "clinicdb")
 POSTGRES_USER = os.getenv("POSTGRES_USER")
 POSTGRES_PASSWORD = os.getenv("POSTGRES_PASSWORD")
 
@@ -45,6 +48,16 @@ events = (
     .filter(F.col("visit_id").isNotNull() & F.col("event_type").isNotNull() & F.col("event_time").isNotNull())
     .withColumn("event_timestamp", F.try_to_timestamp(F.col("event_time")))
     .filter(F.col("event_timestamp").isNotNull())
+    .withColumn(
+        "clinic",
+        F.when(
+            F.col("clinic").isNotNull(),
+            F.concat(
+                F.upper(F.substring(F.col("clinic"), 1, 1)),
+                F.lower(F.substring(F.col("clinic"), 2, 1000))
+            )
+        ).otherwise(F.col("clinic"))
+    )
 )
 
 visit_metrics = events.groupBy("visit_id").agg(
@@ -75,6 +88,14 @@ final_output = (
                 F.lit("CONSULTATION_DURATION").alias("metric_type"),
                 F.col("consultation_minutes").alias("duration_minutes"),
                 F.col("consult_end").cast("timestamp").alias("event_time")
+            ),
+            F.struct(
+                F.lit("PATIENT_PENDING").alias("metric_type"),
+                F.when(
+                    F.col("consult_start").isNull() & F.col("checkin_time").isNotNull(),
+                    F.lit(0.0)
+                ).alias("duration_minutes"),
+                F.col("checkin_time").cast("timestamp").alias("event_time")
             )
         )).alias("m")
     )
@@ -111,9 +132,9 @@ def save_to_postgres(batch_df, batch_id):
 
     try:
         connection = psycopg2.connect(
-            host="postgres",
-            port=5432,
-            dbname="clinicdb",
+            host=POSTGRES_HOST,
+            port=POSTGRES_PORT,
+            dbname=POSTGRES_DB,
             user=POSTGRES_USER,
             password=POSTGRES_PASSWORD
         )
@@ -154,6 +175,64 @@ def save_to_postgres(batch_df, batch_id):
             connection.close()
 
 
+def save_doctor_stats_to_postgres(stats_df, batch_id):
+    rows = stats_df.collect()
+
+    if not rows:
+        return
+
+    connection = None
+    cursor = None
+
+    sql = """
+        INSERT INTO doctor_stats
+        (doctor, avg_consultation_minutes, num_consultations, updated_at)
+        VALUES (%s, %s, %s, NOW())
+        ON CONFLICT (doctor)
+        DO UPDATE SET
+            avg_consultation_minutes = EXCLUDED.avg_consultation_minutes,
+            num_consultations = EXCLUDED.num_consultations,
+            updated_at = NOW()
+    """
+
+    try:
+        connection = psycopg2.connect(
+            host=POSTGRES_HOST,
+            port=POSTGRES_PORT,
+            dbname=POSTGRES_DB,
+            user=POSTGRES_USER,
+            password=POSTGRES_PASSWORD
+        )
+
+        cursor = connection.cursor()
+
+        values = [
+            (
+                row["doctor"],
+                float(row["avg_consultation_minutes"]),
+                int(row["num_consultations"])
+            )
+            for row in rows
+            if row["doctor"] is not None
+        ]
+
+        cursor.executemany(sql, values)
+        connection.commit()
+
+        print(f"Batch {batch_id}: {len(values)} doctor stats saved successfully!")
+
+    except Exception:
+        if connection is not None:
+            connection.rollback()
+        raise
+
+    finally:
+        if cursor is not None:
+            cursor.close()
+
+        if connection is not None:
+            connection.close()
+
 
 def save_alerts_to_postgres(alerts_df):
     rows = alerts_df.collect()
@@ -173,9 +252,9 @@ def save_alerts_to_postgres(alerts_df):
 
     try:
         connection = psycopg2.connect(
-            host="postgres",
-            port=5432,
-            dbname="clinicdb",
+            host=POSTGRES_HOST,
+            port=POSTGRES_PORT,
+            dbname=POSTGRES_DB,
             user=POSTGRES_USER,
             password=POSTGRES_PASSWORD
         )
@@ -216,11 +295,29 @@ def show_results(batch_df, batch_id):
     
     batch_df.persist()
 
-    save_to_postgres(batch_df, batch_id)
+    save_to_postgres(
+        batch_df.filter(F.col("metric_type") != "PATIENT_PENDING"),
+        batch_id
+    )
 
     batch_df.groupBy("metric_type").count().show()
 
     batch_df.show(20, truncate=False)
+    doctor_avg = (
+        batch_df
+        .filter(F.col("metric_type") == "CONSULTATION_DURATION")
+        .groupBy("doctor")
+        .agg(
+            F.round(F.avg("duration_minutes"), 2).alias("avg_consultation_minutes"),
+            F.count("visit_id").alias("num_consultations")
+        )
+        .orderBy("doctor")
+    )
+
+    print("\n===== Average Consultation Duration per Doctor =====")
+    doctor_avg.show(truncate=False)
+
+    save_doctor_stats_to_postgres(doctor_avg, batch_id)
 
       # Check outpatient waiting time
     waiting_alerts = batch_df.filter(
@@ -228,6 +325,23 @@ def show_results(batch_df, batch_id):
         (F.col("duration_minutes") > MAX_OUTPATIENT_WAITING_TIME)
     )
 
+    # alert on patients still waiting (checked in, not yet started)
+    as_of = batch_df.agg(F.max("event_time")).first()[0]
+
+    if as_of is not None:
+        pending_alerts = (
+            batch_df
+            .filter(F.col("metric_type") == "PATIENT_PENDING")
+            .withColumn(
+                "duration_minutes",
+                F.round((F.lit(as_of).cast("long") - F.col("event_time").cast("long")) / 60.0, 2)
+            )
+            .withColumn("event_time", F.lit(as_of).cast("timestamp"))
+            .filter(F.col("duration_minutes") > MAX_OUTPATIENT_WAITING_TIME)
+        )
+        waiting_alerts = waiting_alerts.unionByName(pending_alerts)
+
+    
     # Get visits that have not been alerted before
     new_visits = [
         row["visit_id"]
@@ -272,11 +386,8 @@ def show_results(batch_df, batch_id):
 query = (
     final_output.writeStream
     .foreachBatch(show_results)
-    .outputMode("update")
-    .option(
-        "checkpointLocation",
-        "/app/checkpoints/outpatient_display"
-    )
+    .outputMode("complete")
+    .option("checkpointLocation", CHECKPOINT_PATH)
     .trigger(processingTime="10 seconds")
     .start()
 )

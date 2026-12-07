@@ -67,7 +67,7 @@ services:
     depends_on:
       kafka:
         condition: service_healthy
-
+  
   postgres:
     image: postgres:16
     ports:

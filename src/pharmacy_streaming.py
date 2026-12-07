@@ -1,11 +1,10 @@
-
 import json
 import os
-import psycopg2
 
-from pyspark.sql import SparkSession
+import psycopg2
+from pyspark.sql import SparkSession, Window
 from pyspark.sql import functions as F
-from pyspark.sql.types import StructType, StructField, StringType
+from pyspark.sql.types import StringType, StructField, StructType
 
 MAX_QUEUE_SIZE = 30
 
@@ -94,7 +93,16 @@ def get_db_connection():
 
 
 def save_to_postgres(batch_df, batch_id):
-    rows = batch_df.collect()
+    # Only store complete, non-negative prescriptions. Incomplete prescriptions
+    # still count toward the queue but must not create NULL durations in the DB.
+    rows = batch_df.filter(
+        F.col("waiting_time").isNotNull() &
+        F.col("preparation_time").isNotNull() &
+        F.col("total_time").isNotNull() &
+        (F.col("waiting_time") >= 0) &
+        (F.col("preparation_time") >= 0) &
+        (F.col("total_time") >= 0)
+    ).collect()
 
     if not rows:
         return
@@ -206,32 +214,64 @@ def process_batch(batch_df, batch_id):
     try:
         save_to_postgres(batch_df, batch_id)
 
-        queue_length = batch_df.filter(
-            F.col("received_time").isNotNull() &
-            F.col("started_time").isNull()
-        ).count()
+        # Build the received/started event timeline so the queue peak inside the
+        # batch is visible, not only the queue at the arbitrary batch boundary.
+        received = batch_df.filter(F.col("received_time").isNotNull()).select(
+            F.col("received_time").alias("ts"),
+            F.lit(1).alias("delta")
+        )
+        started = batch_df.filter(F.col("started_time").isNotNull()).select(
+            F.col("started_time").alias("ts"),
+            F.lit(-1).alias("delta")
+        )
+        timeline = (
+            received.unionByName(started)
+            .groupBy("ts")
+            .agg(F.sum("delta").alias("delta"))
+            .orderBy("ts")
+            .withColumn(
+                "queue_length",
+                F.sum("delta").over(
+                    Window.orderBy("ts").rowsBetween(
+                        Window.unboundedPreceding, Window.currentRow
+                    )
+                )
+            )
+        )
+        max_queue = timeline.agg(F.max("queue_length")).first()[0] or 0
+        current_queue = (
+            timeline.orderBy(F.col("ts").desc())
+            .select("queue_length")
+            .first()[0] or 0
+        )
 
         as_of = batch_df.agg(
             F.max(F.greatest("received_time", "started_time", "ready_time"))
         ).first()[0]
 
         print(f"\n===== BATCH {batch_id} | data up to {as_of} =====")
-        print(f"Prescriptions: {batch_df.count()} | Queue length: {queue_length}")
+        print(
+            f"Prescriptions: {batch_df.count()} | "
+            f"Current queue: {current_queue} | Max queue: {max_queue}"
+        )
 
-        if queue_length > MAX_QUEUE_SIZE:
-            print(f"WARNING: Long Pharmacy Queue ({queue_length} > {MAX_QUEUE_SIZE})")
+        if max_queue > MAX_QUEUE_SIZE:
+            print(f"WARNING: Long Pharmacy Queue ({max_queue} > {MAX_QUEUE_SIZE})")
 
             if not queue_alert_active:
                 alert = {
                     "alert_type": "PHARMACY_QUEUE_LENGTH",
-                    "value": queue_length,
+                    "value": max_queue,
                     "threshold": MAX_QUEUE_SIZE,
                     "event_time": str(as_of),
-                    "message": f"{queue_length} prescriptions waiting (limit {MAX_QUEUE_SIZE})"
+                    "message": f"{max_queue} prescriptions waiting (limit {MAX_QUEUE_SIZE})"
                 }
 
+                # Stable key: a restart or a replay must not create a second
+                # row for the same queue condition. The payload still carries
+                # the observation time.
                 alert_df = spark.createDataFrame(
-                    [(f"Long Pharmacy Queue:{as_of}", json.dumps(alert))],
+                    [("PHARMACY_QUEUE_LENGTH", json.dumps(alert))],
                     "key string, value string"
                 )
 
