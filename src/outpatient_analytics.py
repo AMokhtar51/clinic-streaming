@@ -48,16 +48,6 @@ events = (
     .filter(F.col("visit_id").isNotNull() & F.col("event_type").isNotNull() & F.col("event_time").isNotNull())
     .withColumn("event_timestamp", F.try_to_timestamp(F.col("event_time")))
     .filter(F.col("event_timestamp").isNotNull())
-    .withColumn(
-        "clinic",
-        F.when(
-            F.col("clinic").isNotNull(),
-            F.concat(
-                F.upper(F.substring(F.col("clinic"), 1, 1)),
-                F.lower(F.substring(F.col("clinic"), 2, 1000))
-            )
-        ).otherwise(F.col("clinic"))
-    )
 )
 
 visit_metrics = events.groupBy("visit_id").agg(

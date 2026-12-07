@@ -41,17 +41,21 @@ docker compose exec spark python3 src/producer.py
 
 ### 4. Run the Spark jobs
 
-```bash
-docker compose exec -d spark sh -c "/opt/spark/bin/spark-submit \
-  --packages org.apache.spark:spark-sql-kafka-0-10_2.13:4.0.1 \
-  src/outpatient_analytics.py > /tmp/outpatient.log 2>&1"
+Run the **outpatient analytics** job:
 
-docker compose exec -d spark sh -c "/opt/spark/bin/spark-submit \
+```bash
+docker compose exec spark /opt/spark/bin/spark-submit \
   --packages org.apache.spark:spark-sql-kafka-0-10_2.13:4.0.1 \
-  src/pharmacy_streaming.py > /tmp/pharmacy.log 2>&1"
+  src/outpatient_analytics.py
 ```
 
-Watch the logs with `docker compose exec spark tail -f /tmp/outpatient.log` (or `/tmp/pharmacy.log`).
+Run the **pharmacy streaming** job:
+
+```bash
+docker compose exec spark /opt/spark/bin/spark-submit \
+  --packages org.apache.spark:spark-sql-kafka-0-10_2.13:4.0.1 \
+  src/pharmacy_streaming.py
+```
 
 ### 5. Check the results
 

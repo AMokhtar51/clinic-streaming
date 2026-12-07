@@ -39,7 +39,6 @@ kafka_df = spark.readStream \
     .option("kafka.bootstrap.servers", KAFKA_BOOTSTRAP_SERVERS) \
     .option("subscribe", "clean.pharmacy") \
     .option("startingOffsets", "earliest") \
-    .option("maxOffsetsPerTrigger", 500) \
     .load()
 
 parsed_df = kafka_df.select(
